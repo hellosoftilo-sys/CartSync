@@ -6,13 +6,22 @@ export interface IPermission {
   description?: string | null;
 }
 
+export type RolePermissionEntry =
+  | {
+      permission?: IPermission | null;
+      permissionId?: string;
+      permissionKey?: string;
+    }
+  | IPermission
+  | string;
+
 export interface ICustomRole {
   id: string;
   name: string;
   slug: string;
   description?: string | null;
   isSystem: boolean;
-  permissions?: { permission: IPermission }[];
+  permissions?: RolePermissionEntry[];
   _count?: { users: number };
 }
 

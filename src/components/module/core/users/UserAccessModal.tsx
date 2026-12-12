@@ -15,6 +15,7 @@ import type {
   IPermissionOverrideInput,
   PermissionOverrideEffect,
 } from "../../../../types/rbac.types";
+import { extractRolePermissionIds } from "../../../../lib/rbac-utils";
 import type { IUser } from "../../../../types/user";
 import { SubmitButton } from "../../../common/form/SubmitButton";
 import { usePermission } from "../../../shared/PermissionProvider";
@@ -130,10 +131,8 @@ export function UserAccessModal({
 
   const selectedRolePermissionIds = useMemo(() => {
     const role = roles.find((r) => r.id === selectedRoleId);
-    return new Set(
-      role?.permissions?.map((entry) => entry.permission.id) ?? []
-    );
-  }, [roles, selectedRoleId]);
+    return extractRolePermissionIds(role, permissions);
+  }, [roles, selectedRoleId, permissions]);
 
   const groupedPermissions = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();

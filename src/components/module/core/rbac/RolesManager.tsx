@@ -18,6 +18,7 @@ import {
   setRolePermissions,
 } from "../../../../services/core/rbac.service";
 import type { ICustomRole, IPermission } from "../../../../types/rbac.types";
+import { extractRolePermissionIds } from "../../../../lib/rbac-utils";
 import { ConfirmModal } from "../../../common/feedback/ConfirmModal";
 import { SubmitButton } from "../../../common/form/SubmitButton";
 import { usePermission } from "../../../shared/PermissionProvider";
@@ -41,12 +42,7 @@ export function RolesManager({
   );
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<
     Set<string>
-  >(() => {
-    const first = initialRoles[0];
-    return new Set(
-      first?.permissions?.map((entry) => entry.permission.id) ?? []
-    );
-  });
+  >(() => extractRolePermissionIds(initialRoles[0], initialPermissions));
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [roleToDelete, setRoleToDelete] = useState<ICustomRole | null>(null);
@@ -65,9 +61,7 @@ export function RolesManager({
   const isSuperAdminRole = selectedRole?.slug === "super-admin";
 
   const syncPermissionsForRole = (role: ICustomRole | null) => {
-    setSelectedPermissionIds(
-      new Set(role?.permissions?.map((entry) => entry.permission.id) ?? [])
-    );
+    setSelectedPermissionIds(extractRolePermissionIds(role, permissions));
   };
 
   const handleSelectRole = (role: ICustomRole) => {
@@ -99,15 +93,13 @@ export function RolesManager({
 
   const hasUnsavedChanges = useMemo(() => {
     if (!selectedRole || isSuperAdminRole) return false;
-    const savedIds = new Set(
-      selectedRole.permissions?.map((entry) => entry.permission.id) ?? []
-    );
+    const savedIds = extractRolePermissionIds(selectedRole, permissions);
     if (savedIds.size !== selectedPermissionIds.size) return true;
     for (const id of selectedPermissionIds) {
       if (!savedIds.has(id)) return true;
     }
     return false;
-  }, [selectedRole, isSuperAdminRole, selectedPermissionIds]);
+  }, [selectedRole, isSuperAdminRole, selectedPermissionIds, permissions]);
 
   const reloadRoles = async (selectId?: string) => {
     const res = await getRoles();
@@ -161,10 +153,11 @@ export function RolesManager({
     setFeedback(null);
 
     try {
-      const res = await setRolePermissions(
-        selectedRole.id,
-        Array.from(selectedPermissionIds)
-      );
+      const permissionKeys = permissions
+        .filter((perm) => selectedPermissionIds.has(perm.id))
+        .map((perm) => perm.key);
+
+      const res = await setRolePermissions(selectedRole.id, permissionKeys);
 
       if (!res.success) {
         setFeedback({
