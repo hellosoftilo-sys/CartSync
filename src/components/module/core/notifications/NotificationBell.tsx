@@ -1,0 +1,480 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Bell,
+  BellOff,
+  BellRing,
+  CheckCheck,
+  CheckCircle2,
+  Info,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
+import {
+  getMyNotifications,
+  getVapidPublicKey,
+  markAllNotificationsRead,
+  markNotificationRead,
+  subscribeDevicePush,
+} from "../../../../services/core/notification.service";
+import type {
+  INotification,
+  NotificationType,
+} from "../../../../types/notification.types";
+
+const POLL_INTERVAL_MS = 30_000;
+
+type PushState = "checking" | "unsupported" | "denied" | "enabled" | "prompt";
+
+const urlBase64ToUint8Array = (base64String: string): Uint8Array => {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+};
+
+const formatRelativeTime = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const diffSeconds = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (diffSeconds < 60) return "Just now";
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
+const getTypeConfig = (type: NotificationType) => {
+  switch (type?.toUpperCase()) {
+    case "SUCCESS":
+      return {
+        icon: CheckCircle2,
+        badgeClass:
+          "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400",
+      };
+    case "WARNING":
+      return {
+        icon: AlertTriangle,
+        badgeClass:
+          "bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400",
+      };
+    case "ERROR":
+      return {
+        icon: AlertCircle,
+        badgeClass:
+          "bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400",
+      };
+    case "SYSTEM":
+      return {
+        icon: Sparkles,
+        badgeClass:
+          "bg-violet-50 text-violet-600 dark:bg-violet-950/50 dark:text-violet-400",
+      };
+    default:
+      return {
+        icon: Info,
+        badgeClass:
+          "bg-sky-50 text-sky-600 dark:bg-sky-950/50 dark:text-sky-400",
+      };
+  }
+};
+
+export function NotificationBell() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [notifications, setNotifications] = useState<INotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const [pushState, setPushState] = useState<PushState>("checking");
+  const [isSubscribingPush, setIsSubscribingPush] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res = await getMyNotifications(1, 20);
+      if (res.success && res.data) {
+        setNotifications(res.data.items);
+        setUnreadCount(res.data.unreadCount);
+      }
+    } catch {
+      // Fail silently on background poll
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadInitial = async () => {
+      try {
+        const res = await getMyNotifications(1, 20);
+        if (active && res.success && res.data) {
+          setNotifications(res.data.items);
+          setUnreadCount(res.data.unreadCount);
+        }
+      } catch {
+        // Fail silently on background poll
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+
+    void loadInitial();
+
+    const interval = setInterval(() => {
+      void fetchNotifications();
+    }, POLL_INTERVAL_MS);
+
+    const handleFocus = () => {
+      void fetchNotifications();
+    };
+    window.addEventListener("focus", handleFocus);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [fetchNotifications]);
+
+  useEffect(() => {
+    const checkPushSupport = async () => {
+      if (
+        typeof window === "undefined" ||
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window) ||
+        !("Notification" in window)
+      ) {
+        setPushState("unsupported");
+        return;
+      }
+
+      if (Notification.permission === "denied") {
+        setPushState("denied");
+        return;
+      }
+
+      try {
+        const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+        if (reg) {
+          const existingSub = await reg.pushManager.getSubscription();
+          if (existingSub && Notification.permission === "granted") {
+            setPushState("enabled");
+            return;
+          }
+        }
+      } catch {
+        // Ignore registration check errors
+      }
+
+      setPushState("prompt");
+    };
+
+    void checkPushSupport();
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
+
+  const handleEnableDevicePush = async () => {
+    if (pushState === "unsupported" || pushState === "denied") return;
+
+    setIsSubscribingPush(true);
+    setPushMessage(null);
+
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushState(permission === "denied" ? "denied" : "prompt");
+        setPushMessage(
+          permission === "denied"
+            ? "Browser notifications blocked. Allow them in site settings."
+            : "Notification permission was dismissed."
+        );
+        return;
+      }
+
+      await navigator.serviceWorker.register("/sw.js");
+      const readyReg = await navigator.serviceWorker.ready;
+
+      const vapidRes = await getVapidPublicKey();
+      const publicKey = vapidRes.data?.publicKey;
+      if (!vapidRes.success || !publicKey) {
+        setPushMessage(
+          vapidRes.message || "Push server key is not configured."
+        );
+        return;
+      }
+
+      const applicationServerKey = urlBase64ToUint8Array(publicKey);
+      const subscription = await readyReg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
+      });
+
+      const subJson = subscription.toJSON();
+      if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+        setPushMessage("Could not read browser push subscription keys.");
+        return;
+      }
+
+      const saveRes = await subscribeDevicePush({
+        endpoint: subJson.endpoint,
+        expirationTime: subJson.expirationTime ?? null,
+        keys: {
+          p256dh: subJson.keys.p256dh,
+          auth: subJson.keys.auth,
+        },
+        userAgent: navigator.userAgent,
+      });
+
+      if (saveRes.success) {
+        setPushState("enabled");
+        setPushMessage("Device push notifications enabled.");
+      } else {
+        setPushMessage(saveRes.message || "Failed to register device push.");
+      }
+    } catch {
+      setPushMessage("Unable to enable push notifications on this device.");
+    } finally {
+      setIsSubscribingPush(false);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (unreadCount === 0 || isMarkingAll) return;
+    setIsMarkingAll(true);
+    try {
+      const res = await markAllNotificationsRead();
+      if (res.success) {
+        setNotifications((prev) =>
+          prev.map((item) => ({ ...item, isRead: true }))
+        );
+        setUnreadCount(0);
+      }
+    } finally {
+      setIsMarkingAll(false);
+    }
+  };
+
+  const handleNotificationClick = async (item: INotification) => {
+    if (!item.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      void markNotificationRead(item.id);
+    }
+    if (item.link) {
+      setOpen(false);
+      router.push(item.link);
+    }
+  };
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) void fetchNotifications();
+        }}
+        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+      >
+        <Bell className="h-4 w-4" aria-hidden="true" />
+        {unreadCount > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-slate-950">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Notifications"
+          className="absolute right-0 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl sm:w-96 dark:border-slate-800 dark:bg-slate-900"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Notifications
+              </h2>
+              {unreadCount > 0 && (
+                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  {unreadCount} new
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              disabled={unreadCount === 0 || isMarkingAll}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            >
+              {isMarkingAll ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCheck className="h-3.5 w-3.5" />
+              )}
+              Mark all read
+            </button>
+          </div>
+
+          {/* Device Push Opt-in Bar */}
+          {pushState !== "unsupported" && (
+            <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  {pushState === "enabled" ? (
+                    <BellRing className="h-3.5 w-3.5 text-emerald-500" />
+                  ) : pushState === "denied" ? (
+                    <BellOff className="h-3.5 w-3.5 text-red-500" />
+                  ) : (
+                    <Bell className="h-3.5 w-3.5 text-slate-400" />
+                  )}
+                  <span>
+                    {pushState === "enabled"
+                      ? "Device push active"
+                      : pushState === "denied"
+                        ? "Push blocked in browser"
+                        : "Get instant desktop/mobile alerts"}
+                  </span>
+                </div>
+
+                {pushState !== "enabled" && pushState !== "denied" && (
+                  <button
+                    type="button"
+                    onClick={handleEnableDevicePush}
+                    disabled={isSubscribingPush || pushState === "checking"}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    style={{ backgroundColor: "var(--color-primary)" }}
+                  >
+                    {isSubscribingPush && (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    )}
+                    Enable Device Push
+                  </button>
+                )}
+              </div>
+              {pushMessage && (
+                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {pushMessage}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Notification List */}
+          <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {isLoading ? (
+              <div className="flex items-center justify-center py-10 text-sm text-slate-500 dark:text-slate-400">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading notifications...
+              </div>
+            ) : notifications.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800">
+                  <Bell className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  You&apos;re all caught up
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  New alerts and activity updates will appear here.
+                </p>
+              </div>
+            ) : (
+              notifications.map((item) => {
+                const { icon: TypeIcon, badgeClass } = getTypeConfig(item.type);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void handleNotificationClick(item)}
+                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/70 ${
+                      !item.isRead
+                        ? "bg-slate-50/70 dark:bg-slate-800/30"
+                        : ""
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${badgeClass}`}
+                    >
+                      <TypeIcon className="h-4 w-4" />
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p
+                          className={`truncate text-xs font-semibold ${
+                            item.isRead
+                              ? "text-slate-700 dark:text-slate-300"
+                              : "text-slate-900 dark:text-slate-100"
+                          }`}
+                        >
+                          {item.title}
+                        </p>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            {formatRelativeTime(item.createdAt)}
+                          </span>
+                          {!item.isRead && (
+                            <span
+                              className="h-2 w-2 rounded-full bg-red-500"
+                              aria-label="Unread"
+                            />
+                          )}
+                        </div>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                        {item.body}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

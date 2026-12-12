@@ -1,0 +1,32 @@
+"use client";
+
+import React, { useState } from "react";
+import type { IAuthUser } from "../../types/user";
+import { Navbar } from "./Navbar";
+import { Sidebar } from "./Sidebar";
+
+export interface DashboardShellProps {
+  user: IAuthUser;
+  children: React.ReactNode;
+}
+
+export function DashboardShell({ user, children }: DashboardShellProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950">
+      <Sidebar
+        user={user}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <Navbar user={user} onOpenSidebar={() => setSidebarOpen(true)} />
+        <main className="scrollbar-thin flex-1 overflow-y-auto p-6">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
