@@ -58,8 +58,8 @@ export interface ISiteConfig {
 
 export const siteConfig: ISiteConfig = {
   // ── Identity & Branding ───────────────────────────────────────────────────
-  appName: "Core Engine",
-  appSlug: "fde_core",
+  appName: "CartSync",
+  appSlug: "CartSync",
   description:
     "Frontend Core Engine — a configurable foundation for SaaS portals and internal business software.",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
@@ -83,10 +83,10 @@ export const siteConfig: ISiteConfig = {
   // Public SaaS preset : allowPublicSignup=true,  enableUserPortal=true,  enablePublicLanding=true
   // Private CRM preset : allowPublicSignup=false, enableUserPortal=false, enablePublicLanding=false
   features: {
-    allowPublicSignup: true,
-    enableUserPortal: true,
-    enablePublicLanding: true,
-    requirePasswordChangeOnFirstLogin: true,
+    allowPublicSignup: false,
+    enableUserPortal: false,
+    enablePublicLanding: false,
+    requirePasswordChangeOnFirstLogin: false,
   },
 };
 
