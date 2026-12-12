@@ -1,25 +1,28 @@
 import React, { Suspense } from "react";
 import { InventoryManager } from "../../../../components/module/custom/inventory/InventoryManager";
-import {
-  getInventoryAction,
-  getTransfersAction,
-} from "../../../../services/custom/inventory.service";
+import { getProductsAction } from "../../../../services/commerce/catalog.service";
+import { getInventoryAction } from "../../../../services/commerce/inventory.service";
+import { getTransfersAction } from "../../../../services/commerce/transfer.service";
 
 async function InventoryLoader() {
-  const [invRes, trRes] = await Promise.all([
+  const [invRes, trRes, prodRes] = await Promise.all([
     getInventoryAction(),
     getTransfersAction(),
+    getProductsAction(),
   ]);
 
   const inventory =
     invRes.success && Array.isArray(invRes.data) ? invRes.data : [];
   const transfers =
     trRes.success && Array.isArray(trRes.data) ? trRes.data : [];
+  const products =
+    prodRes.success && Array.isArray(prodRes.data) ? prodRes.data : [];
 
   return (
     <InventoryManager
       initialInventory={inventory}
       initialTransfers={transfers}
+      initialProducts={products}
     />
   );
 }

@@ -1,11 +1,21 @@
 import React, { Suspense } from "react";
 import { ProductsTable } from "../../../../components/module/custom/products/ProductsTable";
-import { getProductsAction } from "../../../../services/custom/product.service";
+import { getProductsAction } from "../../../../services/commerce/catalog.service";
+import { getInventoryAction } from "../../../../services/commerce/inventory.service";
 
 async function ProductsLoader() {
-  const res = await getProductsAction();
-  const products = res.success && Array.isArray(res.data) ? res.data : [];
-  return <ProductsTable initialProducts={products} />;
+  const [prodRes, invRes] = await Promise.all([
+    getProductsAction(),
+    getInventoryAction({ limit: 500 }),
+  ]);
+  const products =
+    prodRes.success && Array.isArray(prodRes.data) ? prodRes.data : [];
+  const inventory =
+    invRes.success && Array.isArray(invRes.data) ? invRes.data : [];
+
+  return (
+    <ProductsTable initialProducts={products} initialInventory={inventory} />
+  );
 }
 
 export default function ProductsPage() {

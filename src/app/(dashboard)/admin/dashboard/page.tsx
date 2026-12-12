@@ -1,78 +1,61 @@
-import React from "react";
-import Link from "next/link";
-import { OverviewStats } from "../../../../components/module/core/dashboard/OverviewStats";
-import { siteConfig } from "../../../../config/site.config";
-import { getSessionUser } from "../../../../services/core/auth.service";
-import {
-  getDashboardStats,
-  type IDashboardStat,
-} from "../../../../services/core/dashboard.service";
+import React, { Suspense } from "react";
+import { StoreOverviewDashboard } from "../../../../components/module/custom/analytics/StoreOverviewDashboard";
+import { getAnalyticsOverviewAction } from "../../../../services/commerce/analytics.service";
 
-const FALLBACK_ADMIN_STATS: IDashboardStat[] = [
-  {
-    id: "total-users",
-    label: "Total Users",
-    value: "—",
-    change: "Connect backend /dashboard/stats",
-    trend: "neutral",
-    icon: "Users",
-  },
-  {
-    id: "active-admins",
-    label: "Administrators",
-    value: "—",
-    trend: "neutral",
-    icon: "ShieldCheck",
-  },
-  {
-    id: "active-sessions",
-    label: "Active Today",
-    value: "—",
-    trend: "neutral",
-    icon: "Activity",
-  },
-  {
-    id: "growth",
-    label: "Workspace Mode",
-    value: siteConfig.features.enablePublicLanding ? "Public SaaS" : "Private App",
-    trend: "up",
-    icon: "TrendingUp",
-  },
-];
-
-export default async function AdminDashboardPage() {
-  const [user, statsRes] = await Promise.all([
-    getSessionUser(),
-    getDashboardStats("admin"),
-  ]);
-
-  const stats =
-    statsRes.success && Array.isArray(statsRes.data) && statsRes.data.length > 0
-      ? statsRes.data
-      : FALLBACK_ADMIN_STATS;
+async function AdminDashboardLoader() {
+  const res = await getAnalyticsOverviewAction({ range: "7d" });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Welcome back{user?.name ? `, ${user.name}` : ""}
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            System overview for {siteConfig.appName}.
-          </p>
-        </div>
+    <StoreOverviewDashboard
+      initialData={res.success && res.data ? res.data : null}
+      initialError={
+        res.success ? null : res.message || "Unable to load store analytics."
+      }
+    />
+  );
+}
 
-        <Link
-          href="/admin/dashboard/users"
-          style={{ backgroundColor: "var(--color-primary)" }}
-          className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
-        >
-          Manage Users
-        </Link>
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="space-y-2">
+          <div className="h-7 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+          <div className="h-4 w-72 animate-pulse rounded-md bg-slate-200 dark:bg-slate-800" />
+        </div>
+        <div className="flex gap-2">
+          <div className="h-9 w-36 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+          <div className="h-9 w-28 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+          <div className="h-9 w-36 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+        </div>
       </div>
 
-      <OverviewStats stats={stats} />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-32 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800"
+          />
+        ))}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[65fr_35fr]">
+        <div className="h-80 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-80 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="h-64 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-64 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
+      </div>
     </div>
+  );
+}
+
+export default function AdminDashboardPage() {
+  return (
+    <Suspense fallback={<DashboardSkeleton />}>
+      <AdminDashboardLoader />
+    </Suspense>
   );
 }

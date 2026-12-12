@@ -19,7 +19,7 @@ import {
   updateBranchAction,
   type BranchType,
   type IBranch,
-} from "../../../../services/custom/branch.service";
+} from "../../../../services/commerce/branch.service";
 import { ConfirmModal } from "../../../common/feedback/ConfirmModal";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
 

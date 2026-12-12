@@ -7,10 +7,15 @@ import { Sidebar } from "./Sidebar";
 
 export interface DashboardShellProps {
   user: IAuthUser;
+  enablePosTerminal?: boolean;
   children: React.ReactNode;
 }
 
-export function DashboardShell({ user, children }: DashboardShellProps) {
+export function DashboardShell({
+  user,
+  enablePosTerminal = false,
+  children,
+}: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -22,7 +27,11 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Navbar user={user} onOpenSidebar={() => setSidebarOpen(true)} />
+        <Navbar
+          user={user}
+          enablePosTerminal={enablePosTerminal}
+          onOpenSidebar={() => setSidebarOpen(true)}
+        />
         <main className="scrollbar-thin flex-1 overflow-y-auto p-6">
           {children}
         </main>

@@ -3,28 +3,45 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  Barcode,
   Eye,
   EyeOff,
   Package,
   Pencil,
   Plus,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { useBranch } from "../../../../context/BranchContext";
+import { formatBdt } from "../../../../lib/formatters";
 import {
   deleteProductAction,
   type IProduct,
-} from "../../../../services/custom/product.service";
+  type IProductVariant,
+} from "../../../../services/commerce/catalog.service";
+import type { IInventoryItem } from "../../../../services/commerce/inventory.service";
 import { ConfirmModal } from "../../../common/feedback/ConfirmModal";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
-import { BarcodeStickerModal } from "./BarcodeStickerModal";
+import { HangTagSheetModal, type HangTagItem } from "./HangTagSheetModal";
 
 export interface ProductsTableProps {
   initialProducts: IProduct[];
+  initialInventory?: IInventoryItem[];
 }
 
-export function ProductsTable({ initialProducts }: ProductsTableProps) {
+const getCategoryLabel = (cat: IProduct["category"]) => {
+  if (!cat) return "";
+  return typeof cat === "string" ? cat : cat.name;
+};
+
+const getBrandLabel = (brand: IProduct["brand"]) => {
+  if (!brand) return "";
+  return typeof brand === "string" ? brand : brand.name;
+};
+
+export function ProductsTable({
+  initialProducts,
+  initialInventory = [],
+}: ProductsTableProps) {
   const { selectedBranchId, selectedBranch } = useBranch();
   const [products, setProducts] = useState<IProduct[]>(initialProducts);
   const [search, setSearch] = useState("");
@@ -33,34 +50,46 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
   );
   const [deleteTarget, setDeleteTarget] = useState<IProduct | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [stickerTarget, setStickerTarget] = useState<{
+  const [tagSheetTarget, setTagSheetTarget] = useState<{
     productName: string;
-    variantLabel: string;
-    sku: string;
-    barcode: string;
-    price: number;
+    color?: string;
+    tags: HangTagItem[];
   } | null>(null);
 
-  const getProductStock = (product: IProduct): number => {
-    return (product.variants ?? []).reduce((total, variant) => {
-      const stocks = variant.stocks ?? [];
-      if (selectedBranchId === "ALL") {
-        return (
-          total +
-          stocks.reduce(
-            (s, st) => s + (st.availableStock ?? st.physicalStock - st.reservedStock),
-            0
-          )
-        );
-      }
-      const branchStock = stocks.find((st) => st.branchId === selectedBranchId);
-      if (!branchStock) return total;
-      return (
-        total +
-        (branchStock.availableStock ??
-          branchStock.physicalStock - branchStock.reservedStock)
+  const getVariantStock = (variant: IProductVariant): number => {
+    const records = variant.inventories ?? variant.stocks ?? [];
+    if (records.length > 0) {
+      const relevant =
+        selectedBranchId === "ALL"
+          ? records
+          : records.filter((inv) => inv.branchId === selectedBranchId);
+      return relevant.reduce((sum, inv) => {
+        const available =
+          inv.availableQty ??
+          inv.availableStock ??
+          Number(inv.stockQty ?? inv.physicalStock ?? 0) -
+            Number(inv.reservedQty ?? inv.reservedStock ?? 0);
+        return sum + Number(available || 0);
+      }, 0);
+    }
+
+    if (variant.id && initialInventory.length > 0) {
+      const matched = initialInventory.filter(
+        (inv) =>
+          inv.variantId === variant.id &&
+          (selectedBranchId === "ALL" || inv.branchId === selectedBranchId)
       );
-    }, 0);
+      return matched.reduce((sum, inv) => {
+        const available =
+          inv.availableQty ??
+          inv.availableStock ??
+          Number(inv.stockQty ?? inv.physicalStock ?? 0) -
+            Number(inv.reservedQty ?? inv.reservedStock ?? 0);
+        return sum + Number(available || 0);
+      }, 0);
+    }
+
+    return 0;
   };
 
   const filteredProducts = useMemo(() => {
@@ -69,14 +98,16 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
       if (onlineFilter === "ONLINE" && !p.isOnlineVisible) return false;
       if (onlineFilter === "POS_ONLY" && p.isOnlineVisible) return false;
       if (!q) return true;
+      const catName = getCategoryLabel(p.category).toLowerCase();
+      const brandName = getBrandLabel(p.brand).toLowerCase();
       return (
         p.name.toLowerCase().includes(q) ||
-        (p.category?.toLowerCase().includes(q) ?? false) ||
-        (p.brand?.toLowerCase().includes(q) ?? false) ||
+        catName.includes(q) ||
+        brandName.includes(q) ||
         (p.variants ?? []).some(
           (v) =>
             v.sku.toLowerCase().includes(q) ||
-            v.barcode.toLowerCase().includes(q)
+            (v.barcode?.toLowerCase().includes(q) ?? false)
         )
       );
     });
@@ -96,50 +127,69 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
     }
   };
 
+  const openPrintTagsSheet = (row: IProduct) => {
+    const first = row.variants?.[0];
+    const color = first?.attributes?.color ?? first?.color ?? undefined;
+    const tags: HangTagItem[] = (row.variants ?? []).map((v) => {
+      const size = v.attributes?.size ?? v.size ?? v.name ?? "STD";
+      const price =
+        typeof v.discountPrice === "number" &&
+        v.discountPrice > 0 &&
+        v.discountPrice < v.sellingPrice
+          ? v.discountPrice
+          : v.sellingPrice;
+      return {
+        size,
+        sku: v.sku,
+        barcode: v.barcode || v.sku,
+        price,
+      };
+    });
+    setTagSheetTarget({
+      productName: row.name,
+      color,
+      tags,
+    });
+  };
+
   const columns: IDataTableColumn<IProduct>[] = [
     {
-      header: "Product",
-      cell: (row) => (
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-            {row.imageUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={row.imageUrl}
-                alt={row.name}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <Package className="h-5 w-5 text-slate-400" />
-            )}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
-              {row.name}
-            </p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-              {[row.category, row.brand].filter(Boolean).join(" • ") ||
-                "Uncategorized"}
-            </p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      header: "Variants & SKU",
+      header: "Garment",
       cell: (row) => {
-        const primary = row.variants?.[0];
-        const count = row.variants?.length ?? 0;
+        const thumb = row.thumbnailUrl || row.imageUrl;
+        const first = row.variants?.[0];
+        const color = first?.attributes?.color ?? first?.color;
         return (
-          <div>
-            <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              {count} variant{count === 1 ? "" : "s"}
-            </span>
-            {primary && (
-              <p className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                {primary.sku} {primary.barcode ? `• ${primary.barcode}` : ""}
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
+              {thumb ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={thumb}
+                  alt={row.name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <Package className="h-5 w-5 text-slate-400" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                  {row.name}
+                </p>
+                {color && (
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    {color}
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                {[getCategoryLabel(row.category), getBrandLabel(row.brand)]
+                  .filter(Boolean)
+                  .join(" • ") || "Apparel"}
               </p>
-            )}
+            </div>
           </div>
         );
       },
@@ -155,15 +205,14 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
           primary.discountPrice < primary.sellingPrice;
         return (
           <div className="text-sm">
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
-              $
-              {Number(
+            <span className="font-bold text-slate-900 dark:text-slate-100">
+              {formatBdt(
                 hasDiscount ? primary.discountPrice : primary.sellingPrice
-              ).toFixed(2)}
+              )}
             </span>
             {hasDiscount && (
               <span className="ml-1.5 text-xs text-slate-400 line-through">
-                ${Number(primary.sellingPrice).toFixed(2)}
+                {formatBdt(primary.sellingPrice)}
               </span>
             )}
           </div>
@@ -171,23 +220,32 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
       },
     },
     {
-      header: selectedBranch ? `Stock (${selectedBranch.code})` : "Live Stock",
-      cell: (row) => {
-        const stock = getProductStock(row);
-        return (
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-              stock <= 0
-                ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                : stock <= 5
-                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                  : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-            }`}
-          >
-            {stock} units
-          </span>
-        );
-      },
+      header: selectedBranch
+        ? `Size Stock (${selectedBranch.code})`
+        : "Size Stock Matrix",
+      cell: (row) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(row.variants ?? []).map((v) => {
+            const sizeLabel = v.attributes?.size ?? v.size ?? v.name ?? "STD";
+            const stock = getVariantStock(v);
+            return (
+              <span
+                key={v.id ?? v.sku}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  stock <= 0
+                    ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                    : stock <= 5
+                      ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                }`}
+              >
+                <span>{sizeLabel}:</span>
+                <span className="font-bold">{stock}</span>
+              </span>
+            );
+          })}
+        </div>
+      ),
     },
     {
       header: "Storefront",
@@ -217,52 +275,36 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
       header: "Actions",
       headerClassName: "text-right",
       className: "text-right",
-      cell: (row) => {
-        const firstVariant = row.variants?.[0];
-        return (
-          <div className="inline-flex items-center justify-end gap-1">
-            {firstVariant && (
-              <button
-                type="button"
-                onClick={() =>
-                  setStickerTarget({
-                    productName: row.name,
-                    variantLabel: [firstVariant.size, firstVariant.color]
-                      .filter(Boolean)
-                      .join(" / "),
-                    sku: firstVariant.sku,
-                    barcode: firstVariant.barcode || firstVariant.sku,
-                    price:
-                      firstVariant.discountPrice &&
-                      firstVariant.discountPrice > 0
-                        ? firstVariant.discountPrice
-                        : firstVariant.sellingPrice,
-                  })
-                }
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                title="Preview barcode sticker"
-              >
-                <Barcode className="h-4 w-4" />
-              </button>
-            )}
-            <Link
-              href={`/dashboard/products/${row.id}/edit`}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              title="Edit product"
-            >
-              <Pencil className="h-4 w-4" />
-            </Link>
+      cell: (row) => (
+        <div className="inline-flex items-center justify-end gap-1">
+          {(row.variants?.length ?? 0) > 0 && (
             <button
               type="button"
-              onClick={() => setDeleteTarget(row)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-              title="Delete product"
+              onClick={() => openPrintTagsSheet(row)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              title="Print hang-tag barcodes for all sizes"
             >
-              <Trash2 className="h-4 w-4" />
+              <Tag className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Print Tags</span>
             </button>
-          </div>
-        );
-      },
+          )}
+          <Link
+            href={`/dashboard/products/${row.id}/edit`}
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            title="Edit garment"
+          >
+            <Pencil className="h-4 w-4" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => setDeleteTarget(row)}
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+            title="Delete garment"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      ),
     },
   ];
 
@@ -271,11 +313,11 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Products & Catalog
+            Apparel & Clothing Catalog
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Central SKU catalog, barcode labels, and multi-branch stock
-            visibility.
+            Garment catalog, live size-matrix stock, and printable hang-tag
+            barcodes.
           </p>
         </div>
 
@@ -284,7 +326,7 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
           className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
         >
           <Plus className="h-4 w-4" />
-          Add Product
+          Add Garment
         </Link>
       </div>
 
@@ -294,7 +336,7 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
         getRowKey={(row) => row.id}
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search by product name, SKU, barcode, or brand..."
+        searchPlaceholder="Search by garment name, SKU, barcode, or brand..."
         filters={
           <div className="flex items-center gap-1.5">
             {(
@@ -319,22 +361,22 @@ export function ProductsTable({ initialProducts }: ProductsTableProps) {
             ))}
           </div>
         }
-        emptyTitle="No products in catalog"
-        emptyDescription="Create your first product with variants, pricing, and barcodes."
+        emptyTitle="No garments in catalog"
+        emptyDescription="Add your first apparel product with sizes, pricing, and hang-tag barcodes."
       />
 
-      {stickerTarget && (
-        <BarcodeStickerModal
-          isOpen={Boolean(stickerTarget)}
-          onClose={() => setStickerTarget(null)}
-          {...stickerTarget}
+      {tagSheetTarget && (
+        <HangTagSheetModal
+          isOpen={Boolean(tagSheetTarget)}
+          onClose={() => setTagSheetTarget(null)}
+          {...tagSheetTarget}
         />
       )}
 
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
-        title="Delete Product"
-        description={`Delete "${deleteTarget?.name ?? ""}" and its variants? This cannot be undone.`}
+        title="Delete Garment"
+        description={`Delete "${deleteTarget?.name ?? ""}" and all size variants? This cannot be undone.`}
         confirmLabel="Delete"
         variant="danger"
         isLoading={isDeleting}

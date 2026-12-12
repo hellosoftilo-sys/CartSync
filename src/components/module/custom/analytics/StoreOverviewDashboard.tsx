@@ -1,0 +1,546 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Banknote,
+  Building2,
+  MonitorSmartphone,
+  PackagePlus,
+  RefreshCw,
+  ShoppingBag,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+import { useBranch } from "../../../../context/BranchContext";
+import { formatBdt } from "../../../../lib/formatters";
+import {
+  getAnalyticsOverviewAction,
+  type AnalyticsRange,
+  type IAnalyticsOverview,
+} from "../../../../services/commerce/analytics.service";
+import type { OrderStatus } from "../../../../services/commerce/order.service";
+import { SalesTrendChart } from "./SalesTrendChart";
+
+export interface StoreOverviewDashboardProps {
+  initialData: IAnalyticsOverview | null;
+  initialError?: string | null;
+}
+
+const RANGE_OPTIONS: Array<{ value: AnalyticsRange; label: string }> = [
+  { value: "today", label: "Today" },
+  { value: "7d", label: "7D" },
+  { value: "30d", label: "30D" },
+];
+
+const EMPTY_OVERVIEW: IAnalyticsOverview = {
+  kpis: {
+    combinedRevenue: 0,
+    posRevenue: 0,
+    onlineRevenue: 0,
+    grossProfit: 0,
+    totalOrdersCount: 0,
+    posOrdersCount: 0,
+    onlineOrdersCount: 0,
+    pendingOnlineOrdersCount: 0,
+    lowStockItemsCount: 0,
+    totalCustomerDue: 0,
+  },
+  dailySalesTrend: [],
+  topSellingVariants: [],
+  recentOrders: [],
+  lowStockItems: [],
+};
+
+function getStatusBadgeClass(status: OrderStatus): string {
+  switch (status) {
+    case "COMPLETED":
+    case "DELIVERED":
+      return "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-500/30";
+    case "PENDING":
+      return "bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-500/30";
+    case "CONFIRMED":
+    case "PACKED":
+    case "SHIPPED":
+      return "bg-sky-50 text-sky-700 ring-sky-600/20 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-500/30";
+    case "CANCELLED":
+    case "RETURNED":
+    case "REFUNDED":
+      return "bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-500/30";
+    default:
+      return "bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700";
+  }
+}
+
+export function StoreOverviewDashboard({
+  initialData,
+  initialError = null,
+}: StoreOverviewDashboardProps) {
+  const { selectedBranchId, selectedBranch } = useBranch();
+  const [range, setRange] = useState<AnalyticsRange>("7d");
+  const [data, setData] = useState<IAnalyticsOverview>(
+    initialData ?? EMPTY_OVERVIEW
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(initialError);
+
+  const isFirstRender = useRef(true);
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    // Skip redundant fetch on initial mount if branch is ALL and range is 7d and we already have initialData
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      if (selectedBranchId === "ALL" && range === "7d" && initialData) {
+        return;
+      }
+    }
+
+    const currentRequestId = ++requestIdRef.current;
+    setIsLoading(true);
+    setError(null);
+
+    getAnalyticsOverviewAction({
+      branchId: selectedBranchId,
+      range,
+    })
+      .then((res) => {
+        if (requestIdRef.current !== currentRequestId) return;
+        if (res.success && res.data) {
+          setData(res.data);
+        } else {
+          setError(res.message || "Failed to load analytics overview");
+        }
+      })
+      .catch(() => {
+        if (requestIdRef.current !== currentRequestId) return;
+        setError("Unable to reach analytics service.");
+      })
+      .finally(() => {
+        if (requestIdRef.current === currentRequestId) {
+          setIsLoading(false);
+        }
+      });
+  }, [selectedBranchId, range, initialData]);
+
+  const { kpis, dailySalesTrend, topSellingVariants, recentOrders, lowStockItems } =
+    data;
+
+  const profitMarginPct =
+    kpis.combinedRevenue > 0
+      ? ((kpis.grossProfit / kpis.combinedRevenue) * 100).toFixed(1)
+      : "0.0";
+
+  const latestOrders = recentOrders.slice(0, 5);
+
+  return (
+    <div className="space-y-6">
+      {/* 1. Header & Quick Actions */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
+              Store Overview
+            </h1>
+            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+              <Building2 className="h-3 w-3 text-[var(--color-primary)]" />
+              {selectedBranch ? selectedBranch.name : "All Branches"}
+            </span>
+            {isLoading && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                Updating
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Real-time POS &amp; Online storefront performance.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Range Selector Pills */}
+          <div
+            role="group"
+            aria-label="Date range"
+            className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900"
+          >
+            {RANGE_OPTIONS.map((option) => {
+              const active = range === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setRange(option.value)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${
+                    active
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <Link
+            href="/dashboard/inventory"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <PackagePlus className="h-3.5 w-3.5" />
+            + Stock-In
+          </Link>
+
+          <Link
+            href="/pos"
+            style={{ backgroundColor: "var(--color-primary)" }}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+          >
+            <MonitorSmartphone className="h-3.5 w-3.5" />
+            Open POS Terminal
+          </Link>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+          {error}
+        </div>
+      )}
+
+      {/* 2. 4 Primary Business KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Card 1: Total Revenue */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              Total Revenue
+            </p>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
+              <Banknote className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {formatBdt(kpis.combinedRevenue)}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-medium">
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              POS: {formatBdt(kpis.posRevenue)}
+            </span>
+            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              Online: {formatBdt(kpis.onlineRevenue)}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 2: Estimated Profit */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              Estimated Profit
+            </p>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <TrendingUp className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+          <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {formatBdt(kpis.grossProfit)}
+          </p>
+          <div className="mt-3 flex items-center justify-between text-xs">
+            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              Margin: {profitMarginPct}%
+            </span>
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
+              {kpis.totalOrdersCount} orders
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: Online Orders Queue (Clickable) */}
+        <Link
+          href="/dashboard/orders?channel=ONLINE"
+          className="group rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-all hover:border-sky-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-800"
+        >
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              Online Orders Queue
+            </p>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline justify-between">
+            <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {kpis.pendingOnlineOrdersCount}
+            </p>
+            <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-sky-600" />
+          </div>
+          <p className="mt-3 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Pending / Confirmed / Packed online orders
+          </p>
+        </Link>
+
+        {/* Card 4: Customer Due (Clickable) */}
+        <Link
+          href="/dashboard/customers?hasDueOnly=true"
+          className="group rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-all hover:border-amber-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:hover:border-amber-800"
+        >
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              Customer Due
+            </p>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Users className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline justify-between">
+            <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {formatBdt(kpis.totalCustomerDue)}
+            </p>
+            <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-600" />
+          </div>
+          <p className="mt-3 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Total receivable balance across customers
+          </p>
+        </Link>
+      </div>
+
+      {/* 3. Middle Row (65% / 35% Split) */}
+      <div className="grid gap-6 lg:grid-cols-[65fr_35fr]">
+        {/* Left (65%): POS vs Online Sales Trend */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                POS vs Online Sales Trend
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Daily revenue breakdown across channels
+              </p>
+            </div>
+          </div>
+
+          <SalesTrendChart data={dailySalesTrend} range={range} />
+        </section>
+
+        {/* Right (35%): Top Selling Garments & Sizes */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Top Selling Garments &amp; Sizes
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Ranked by units sold
+              </p>
+            </div>
+          </div>
+
+          {topSellingVariants.length === 0 ? (
+            <div className="flex h-56 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 text-center dark:border-slate-800 dark:bg-slate-950/40">
+              <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+                No garment sales yet
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
+                Top performing sizes will rank here.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {topSellingVariants.slice(0, 6).map((item, index) => (
+                <li
+                  key={item.variantId}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {item.productName}
+                      </p>
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {item.variantName || item.sku}
+                        </span>
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                          {item.unitsSold} sold
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="shrink-0 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {formatBdt(item.revenue)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* 4. Bottom Row (2-Column Split) */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Recent Orders */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Recent Orders
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Latest 5 transactions across POS &amp; Online
+              </p>
+            </div>
+            <Link
+              href="/dashboard/orders"
+              className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+
+          {latestOrders.length === 0 ? (
+            <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+              No recent orders found.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:border-slate-800 dark:text-slate-500">
+                    <th className="pb-2.5 pr-3">Invoice</th>
+                    <th className="pb-2.5 px-3">Channel</th>
+                    <th className="pb-2.5 px-3">Status</th>
+                    <th className="pb-2.5 pl-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {latestOrders.map((order) => (
+                    <tr key={order.id} className="text-xs">
+                      <td className="py-3 pr-3 font-semibold text-slate-900 dark:text-slate-100">
+                        {order.invoiceNumber}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            order.channel === "POS"
+                              ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          }`}
+                        >
+                          {order.channel}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${getStatusBadgeClass(
+                            order.status
+                          )}`}
+                        >
+                          {order.status}
+                        </span>
+                      </td>
+                      <td className="py-3 pl-3 text-right font-semibold text-slate-900 dark:text-slate-100">
+                        {formatBdt(order.grandTotal)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Low Stock Size Alerts */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Low Stock Size Alerts
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Variants at or below reorder threshold
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/dashboard/inventory"
+              className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+            >
+              Restock
+            </Link>
+          </div>
+
+          {lowStockItems.length === 0 ? (
+            <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+              All garment sizes are well-stocked.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {lowStockItems.slice(0, 6).map((row) => {
+                const productName =
+                  row.variant?.product?.name ?? "Unnamed Garment";
+                const variantLabel =
+                  row.variant?.name ||
+                  [row.variant?.color, row.variant?.size]
+                    .filter(Boolean)
+                    .join(" / ") ||
+                  row.variant?.sku ||
+                  "—";
+                const branchLabel =
+                  row.branch?.code || row.branch?.name || "Branch";
+                const isOutOfStock = row.stockQty <= 0;
+
+                return (
+                  <li
+                    key={row.id}
+                    className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {productName}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {variantLabel}
+                        </span>
+                        <span className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                          {branchLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          isOutOfStock
+                            ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                            : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                        }`}
+                      >
+                        {row.stockQty} left
+                      </span>
+                      <Link
+                        href="/dashboard/inventory"
+                        className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+                      >
+                        Restock
+                      </Link>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

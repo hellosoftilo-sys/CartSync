@@ -1,3 +1,17 @@
+export function formatBdt(
+    amount: number | string | null | undefined,
+    options?: { alwaysDecimals?: boolean }
+): string {
+    const num = typeof amount === "string" ? Number(amount) : amount;
+    if (typeof num !== "number" || Number.isNaN(num)) return "৳0";
+    const hasFraction = Math.abs(num % 1) > 0.001;
+    const formatted = new Intl.NumberFormat("en-US", {
+        minimumFractionDigits: options?.alwaysDecimals || hasFraction ? 2 : 0,
+        maximumFractionDigits: 2,
+    }).format(num);
+    return `৳${formatted}`;
+}
+
 export function getInitials(name: string): string {
     return name
         .split(" ")

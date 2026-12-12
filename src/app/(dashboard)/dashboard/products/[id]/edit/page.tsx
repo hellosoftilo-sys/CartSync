@@ -1,14 +1,33 @@
 import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ProductForm } from "../../../../../../components/module/custom/products/ProductForm";
-import { getProductByIdAction } from "../../../../../../services/custom/product.service";
+import {
+  getBrandsAction,
+  getCategoriesAction,
+  getProductByIdAction,
+} from "../../../../../../services/commerce/catalog.service";
 
 async function EditProductLoader({ id }: { id: string }) {
-  const res = await getProductByIdAction(id);
-  if (!res.success || !res.data) {
+  const [prodRes, catRes, brandRes] = await Promise.all([
+    getProductByIdAction(id),
+    getCategoriesAction(),
+    getBrandsAction(),
+  ]);
+  if (!prodRes.success || !prodRes.data) {
     notFound();
   }
-  return <ProductForm initialProduct={res.data} />;
+  const categories =
+    catRes.success && Array.isArray(catRes.data) ? catRes.data : [];
+  const brands =
+    brandRes.success && Array.isArray(brandRes.data) ? brandRes.data : [];
+
+  return (
+    <ProductForm
+      initialProduct={prodRes.data}
+      initialCategories={categories}
+      initialBrands={brands}
+    />
+  );
 }
 
 export default async function EditProductPage({

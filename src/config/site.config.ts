@@ -64,7 +64,7 @@ export const siteConfig: ISiteConfig = {
   tagline: "One Stock. Every Channel.",
   appSlug: "CartSync",
   description:
-    "One Stock. Every Channel. — Unified Multi-Branch POS, Inventory & Storefront Platform.",
+    "One Stock. Every Channel. — Apparel & Clothing Retail POS, Size-Matrix Inventory & Storefront Platform.",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
   logoUrl: "/logo.png",
   faviconUrl: "/favicon.ico",

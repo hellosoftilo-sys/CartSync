@@ -12,7 +12,7 @@ import { siteConfig } from "../config/site.config";
 import {
   getBranchesAction,
   type IBranch,
-} from "../services/custom/branch.service";
+} from "../services/commerce/branch.service";
 import type { IAuthUser } from "../types/user";
 
 export type SelectedBranchId = "ALL" | string;

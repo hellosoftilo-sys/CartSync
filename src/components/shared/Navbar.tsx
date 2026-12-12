@@ -11,12 +11,14 @@ import {
   Lock,
   LogOut,
   Menu,
+  MonitorSmartphone,
   Store,
   User as UserIcon,
 } from "lucide-react";
 import { getNavItemsByRole } from "../../config/navigation.config";
 import { siteConfig } from "../../config/site.config";
 import { useBranch } from "../../context/BranchContext";
+import { usePermission } from "./PermissionProvider";
 import { getInitials } from "../../lib/formatters";
 import { logoutAction } from "../../services/core/auth.service";
 import type { IAuthUser } from "../../types/user";
@@ -25,10 +27,13 @@ import { ThemeToggle } from "./ThemeToggle";
 
 export interface NavbarProps {
   user: IAuthUser;
+  enablePosTerminal?: boolean;
   onOpenSidebar: () => void;
 }
 
 const ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
+  { prefix: "/dashboard/orders", title: "Sales & Orders" },
+  { prefix: "/dashboard/customers", title: "Customers & Due" },
   { prefix: "/dashboard/products/new", title: "New Product" },
   { prefix: "/dashboard/products", title: "Products & Catalog" },
   { prefix: "/dashboard/inventory", title: "Inventory & Transfers" },
@@ -48,8 +53,14 @@ const ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/admin/dashboard/audit-logs", title: "System & Settings" },
 ];
 
-export function Navbar({ user, onOpenSidebar }: NavbarProps) {
+export function Navbar({
+  user,
+  enablePosTerminal = false,
+  onOpenSidebar,
+}: NavbarProps) {
   const pathname = usePathname();
+  const { hasPermission } = usePermission();
+  const canOperatePos = enablePosTerminal && hasPermission("pos.checkout");
   const [menuOpen, setMenuOpen] = useState(false);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -133,6 +144,16 @@ export function Navbar({ user, onOpenSidebar }: NavbarProps) {
       </div>
 
       <div className="flex items-center gap-2.5">
+        {canOperatePos && (
+          <Link
+            href="/pos"
+            className="hidden items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90 sm:inline-flex"
+          >
+            <MonitorSmartphone className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Open POS Terminal</span>
+          </Link>
+        )}
+
         {/* Global Branch Selector */}
         <div className="relative" ref={branchMenuRef}>
           <button

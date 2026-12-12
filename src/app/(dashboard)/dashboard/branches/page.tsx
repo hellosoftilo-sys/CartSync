@@ -1,6 +1,6 @@
 import React, { Suspense } from "react";
 import { BranchesManager } from "../../../../components/module/custom/branches/BranchesManager";
-import { getBranchesAction } from "../../../../services/custom/branch.service";
+import { getBranchesAction } from "../../../../services/commerce/branch.service";
 
 async function BranchesLoader() {
   const res = await getBranchesAction();

@@ -42,6 +42,30 @@ export const commerceNavItems: INavSection[] = [
     title: "Commerce & Inventory",
     items: [
       {
+        title: "POS Counter",
+        href: "/pos",
+        icon: "MonitorSmartphone",
+        role: ALL_ROLES,
+        permission: "pos.checkout",
+        matchPaths: ["/pos"],
+      },
+      {
+        title: "Sales & Orders",
+        href: "/dashboard/orders",
+        icon: "Receipt",
+        role: ALL_ROLES,
+        permission: "orders.view",
+        matchPaths: ["/dashboard/orders"],
+      },
+      {
+        title: "Customers & Due",
+        href: "/dashboard/customers",
+        icon: "UserCheck",
+        role: ALL_ROLES,
+        permission: "customers.view",
+        matchPaths: ["/dashboard/customers"],
+      },
+      {
         title: "Products & Catalog",
         href: "/dashboard/products",
         icon: "Package",

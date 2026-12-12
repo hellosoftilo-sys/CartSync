@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cleanPayload } from "../../lib/payload-utils";
 import { serverFetch } from "../../lib/serverFetch";
 import { parseApiResponse, type IApiResponse } from "../core/api.types";
 
@@ -19,22 +20,22 @@ export interface IBranch {
   updatedAt?: string;
 }
 
-export interface ICreateBranchPayload {
+export interface ICreateBranchDto {
   name: string;
   code: string;
-  type: BranchType;
-  address?: string;
+  type?: BranchType;
   phone?: string;
+  address?: string;
   isOnlineFulfillment?: boolean;
   isActive?: boolean;
 }
 
-export interface IUpdateBranchPayload {
+export interface IUpdateBranchDto {
   name?: string;
   code?: string;
   type?: BranchType;
-  address?: string;
-  phone?: string;
+  phone?: string | null;
+  address?: string | null;
   isOnlineFulfillment?: boolean;
   isActive?: boolean;
 }
@@ -45,11 +46,12 @@ export const getBranchesAction = async (): Promise<IApiResponse<IBranch[]>> => {
 };
 
 export const createBranchAction = async (
-  payload: ICreateBranchPayload
+  payload: ICreateBranchDto
 ): Promise<IApiResponse<IBranch>> => {
+  const body = cleanPayload(payload as unknown as Record<string, unknown>);
   const res = await serverFetch.post("/branches", {
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(body),
   });
   const parsed = await parseApiResponse<IBranch>(res);
   if (parsed.success) {
@@ -60,11 +62,14 @@ export const createBranchAction = async (
 
 export const updateBranchAction = async (
   id: string,
-  payload: IUpdateBranchPayload
+  payload: IUpdateBranchDto
 ): Promise<IApiResponse<IBranch>> => {
+  const body = cleanPayload(payload as unknown as Record<string, unknown>, {
+    nullOnEmpty: ["phone", "address"],
+  });
   const res = await serverFetch.patch(`/branches/${id}`, {
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(body),
   });
   const parsed = await parseApiResponse<IBranch>(res);
   if (parsed.success) {

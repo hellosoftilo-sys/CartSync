@@ -6,36 +6,96 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   History,
+  Layers,
   PackageCheck,
   Plus,
+  Printer,
+  Send,
   SlidersHorizontal,
   X,
+  XCircle,
 } from "lucide-react";
+import { siteConfig } from "../../../../config/site.config";
 import { useBranch } from "../../../../context/BranchContext";
+import type {
+  IProduct,
+  IProductVariant,
+} from "../../../../services/commerce/catalog.service";
 import {
-  adjustStockAction,
-  createTransferAction,
+  createInventoryMovementAction,
   getInventoryAction,
-  getStockLedgerAction,
-  getTransfersAction,
-  receiveTransferAction,
+  getInventoryLedgerAction,
   type IInventoryItem,
   type IStockMovement,
+  type StockMovementType,
+} from "../../../../services/commerce/inventory.service";
+import {
+  cancelTransferAction,
+  createTransferAction,
+  dispatchTransferAction,
+  getTransfersAction,
+  receiveTransferAction,
   type IStockTransfer,
-  type StockAdjustmentType,
-} from "../../../../services/custom/inventory.service";
+} from "../../../../services/commerce/transfer.service";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
+import { BarcodeStickerModal } from "../products/BarcodeStickerModal";
 
 export interface InventoryManagerProps {
   initialInventory: IInventoryItem[];
   initialTransfers: IStockTransfer[];
+  initialProducts?: IProduct[];
 }
 
 export function InventoryManager({
   initialInventory,
   initialTransfers,
+  initialProducts = [],
 }: InventoryManagerProps) {
   const { selectedBranchId, branches, selectedBranch } = useBranch();
+
+  const getPhysicalStock = (item: IInventoryItem): number =>
+    Number(item.stockQty ?? item.physicalStock ?? 0);
+
+  const getReservedStock = (item: IInventoryItem): number =>
+    Number(item.reservedQty ?? item.reservedStock ?? 0);
+
+  const getAvailableStock = (item: IInventoryItem): number => {
+    const raw =
+      item.availableQty ??
+      item.availableStock ??
+      getPhysicalStock(item) - getReservedStock(item);
+    return Number(raw || 0);
+  };
+
+  const getProductName = (item: IInventoryItem): string =>
+    item.variant?.product?.name || item.productName || "Unnamed Product";
+
+  const getVariantLabel = (item: IInventoryItem): string =>
+    item.variant?.name ||
+    item.variant?.attributes?.size ||
+    item.attributes?.size ||
+    item.size ||
+    "";
+
+  const getSku = (item: IInventoryItem): string =>
+    item.variant?.sku || item.sku || "—";
+
+  const getBarcode = (item: IInventoryItem): string =>
+    item.variant?.barcode || item.barcode || "";
+
+  const getBranchLabel = (item: IInventoryItem): { name: string; code?: string } => {
+    if (item.branch?.name) {
+      return { name: item.branch.name, code: item.branch.code };
+    }
+    const matched = branches.find((b) => b.id === item.branchId);
+    if (matched) {
+      return { name: matched.name, code: matched.code };
+    }
+    if (item.branchName) {
+      return { name: item.branchName, code: item.branchCode };
+    }
+    return { name: "Branch", code: item.branchCode };
+  };
 
   const [activeTab, setActiveTab] = useState<"MATRIX" | "TRANSFERS">("MATRIX");
   const [inventory, setInventory] =
@@ -49,12 +109,22 @@ export function InventoryManager({
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
   const [adjustBranchId, setAdjustBranchId] = useState("");
   const [adjustVariantId, setAdjustVariantId] = useState("");
-  const [adjustType, setAdjustType] =
-    useState<StockAdjustmentType>("PURCHASE");
+  const [adjustType, setAdjustType] = useState<StockMovementType>("PURCHASE");
   const [adjustQty, setAdjustQty] = useState("1");
-  const [adjustReason, setAdjustReason] = useState("");
+  const [adjustNote, setAdjustNote] = useState("");
   const [adjustError, setAdjustError] = useState<string | null>(null);
   const [isAdjusting, setIsAdjusting] = useState(false);
+
+  // Quick Size-Wise Stock-In Modal State
+  const [sizeStockModalOpen, setSizeStockModalOpen] = useState(false);
+  const [sizeStockBranchId, setSizeStockBranchId] = useState("");
+  const [sizeStockProductId, setSizeStockProductId] = useState("");
+  const [sizeQuantities, setSizeQuantities] = useState<Record<string, string>>(
+    {}
+  );
+  const [sizeStockNote, setSizeStockNote] = useState("");
+  const [sizeStockError, setSizeStockError] = useState<string | null>(null);
+  const [isSavingSizeStock, setIsSavingSizeStock] = useState(false);
 
   // Inter-Branch Transfer Modal State
   const [transferModalOpen, setTransferModalOpen] = useState(false);
@@ -65,12 +135,79 @@ export function InventoryManager({
   const [transferNote, setTransferNote] = useState("");
   const [transferError, setTransferError] = useState<string | null>(null);
   const [isTransferring, setIsTransferring] = useState(false);
-  const [receivingId, setReceivingId] = useState<string | null>(null);
+  const [actionTransferId, setActionTransferId] = useState<string | null>(null);
 
   // Stock Movement Ledger Drawer State
   const [ledgerItem, setLedgerItem] = useState<IInventoryItem | null>(null);
   const [movements, setMovements] = useState<IStockMovement[]>([]);
   const [isLoadingLedger, setIsLoadingLedger] = useState(false);
+
+  // Print Barcode Stickers Modal State
+  const [printTarget, setPrintTarget] = useState<{
+    productName: string;
+    variantLabel: string;
+    sku: string;
+    barcode: string;
+    price: number;
+    defaultQty: number;
+    defaultStoreName: string;
+  } | null>(null);
+
+  const variantLookup = useMemo(() => {
+    const byId = new Map<
+      string,
+      { product: IProduct; variant: IProductVariant }
+    >();
+    const bySku = new Map<
+      string,
+      { product: IProduct; variant: IProductVariant }
+    >();
+    for (const product of initialProducts) {
+      for (const variant of product.variants ?? []) {
+        if (variant.id) byId.set(variant.id, { product, variant });
+        if (variant.sku) bySku.set(variant.sku, { product, variant });
+      }
+    }
+    return { byId, bySku };
+  }, [initialProducts]);
+
+  const openPrintBarcodeModal = (item: IInventoryItem) => {
+    const sku = getSku(item);
+    const match =
+      variantLookup.byId.get(item.variantId) ?? variantLookup.bySku.get(sku);
+    const productName = getProductName(item);
+    const rawVariantLabel = getVariantLabel(item);
+    const color =
+      item.color || match?.variant.color || match?.variant.attributes?.color;
+    const size =
+      item.size || match?.variant.size || match?.variant.attributes?.size;
+    const variantLabel =
+      color && size && !rawVariantLabel.includes("/")
+        ? `${color} / ${size}`
+        : rawVariantLabel || [color, size].filter(Boolean).join(" / ");
+    const barcode = getBarcode(item) || match?.variant.barcode || sku;
+    const sellingPrice = Number(match?.variant.sellingPrice ?? 0);
+    const discountPrice = Number(match?.variant.discountPrice ?? 0);
+    const price =
+      discountPrice > 0 && discountPrice < sellingPrice
+        ? discountPrice
+        : sellingPrice;
+    const branchLabel = getBranchLabel(item);
+    const defaultStoreName =
+      branchLabel.name && branchLabel.name !== "Branch"
+        ? branchLabel.name
+        : selectedBranch?.name || siteConfig.appName;
+
+    setPrintTarget({
+      productName,
+      variantLabel,
+      sku,
+      barcode,
+      price,
+      defaultQty: Math.max(1, getPhysicalStock(item)),
+      defaultStoreName,
+    });
+  };
 
   const refreshData = async () => {
     const [invRes, trRes] = await Promise.all([
@@ -91,19 +228,22 @@ export function InventoryManager({
       if (selectedBranchId !== "ALL" && item.branchId !== selectedBranchId) {
         return false;
       }
-      const available =
-        item.availableStock ?? item.physicalStock - item.reservedStock;
-      const isLow = available <= (item.lowStockThreshold ?? 5);
+      const available = getAvailableStock(item);
+      const threshold = Number(item.lowStockAlert ?? item.lowStockThreshold ?? 5);
+      const isLow = available <= threshold;
       if (lowStockOnly && !isLow) return false;
       if (!q) return true;
+      const b = getBranchLabel(item);
       return (
-        item.productName.toLowerCase().includes(q) ||
-        item.sku.toLowerCase().includes(q) ||
-        (item.barcode?.toLowerCase().includes(q) ?? false) ||
-        (item.branchName?.toLowerCase().includes(q) ?? false)
+        getProductName(item).toLowerCase().includes(q) ||
+        getVariantLabel(item).toLowerCase().includes(q) ||
+        getSku(item).toLowerCase().includes(q) ||
+        getBarcode(item).toLowerCase().includes(q) ||
+        b.name.toLowerCase().includes(q) ||
+        (b.code?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [inventory, selectedBranchId, lowStockOnly, search]);
+  }, [inventory, selectedBranchId, lowStockOnly, search, branches]);
 
   const filteredTransfers = useMemo(() => {
     return transfers.filter((tr) => {
@@ -118,12 +258,14 @@ export function InventoryManager({
   const summary = useMemo(() => {
     return filteredInventory.reduce(
       (acc, item) => {
-        const available =
-          item.availableStock ?? item.physicalStock - item.reservedStock;
-        acc.totalPhysical += item.physicalStock;
-        acc.totalReserved += item.reservedStock;
+        const physical = getPhysicalStock(item);
+        const reserved = getReservedStock(item);
+        const available = getAvailableStock(item);
+        const threshold = Number(item.lowStockAlert ?? item.lowStockThreshold ?? 5);
+        acc.totalPhysical += physical;
+        acc.totalReserved += reserved;
         acc.totalAvailable += available;
-        if (available <= (item.lowStockThreshold ?? 5)) {
+        if (available <= threshold) {
           acc.lowStockCount += 1;
         }
         return acc;
@@ -144,16 +286,94 @@ export function InventoryManager({
     >();
     for (const item of inventory) {
       if (!map.has(item.variantId)) {
-        const attrs = [item.size, item.color].filter(Boolean).join(" / ");
+        const pName = getProductName(item);
+        const vLabel = getVariantLabel(item);
         map.set(item.variantId, {
           variantId: item.variantId,
-          label: `${item.productName}${attrs ? ` (${attrs})` : ""}`,
-          sku: item.sku,
+          label: `${pName}${vLabel ? ` (${vLabel})` : ""}`,
+          sku: getSku(item),
         });
       }
     }
+    for (const prod of initialProducts) {
+      for (const v of prod.variants ?? []) {
+        const vId = v.id ?? "";
+        if (vId && !map.has(vId)) {
+          const vLabel = v.attributes?.size ?? v.size ?? v.name ?? "";
+          map.set(vId, {
+            variantId: vId,
+            label: `${prod.name}${vLabel ? ` (${vLabel})` : ""}`,
+            sku: v.sku,
+          });
+        }
+      }
+    }
     return Array.from(map.values());
-  }, [inventory]);
+  }, [inventory, initialProducts]);
+
+  const selectedSizeProduct = useMemo(
+    () =>
+      initialProducts.find((p) => p.id === sizeStockProductId) ??
+      initialProducts[0] ??
+      null,
+    [initialProducts, sizeStockProductId]
+  );
+
+  const openSizeStockModal = () => {
+    setSizeStockBranchId(
+      selectedBranchId !== "ALL" ? selectedBranchId : branches[0]?.id ?? ""
+    );
+    const firstProd = initialProducts[0];
+    setSizeStockProductId(firstProd?.id ?? "");
+    setSizeQuantities({});
+    setSizeStockNote("");
+    setSizeStockError(null);
+    setSizeStockModalOpen(true);
+  };
+
+  const handleSizeStockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sizeStockBranchId || !selectedSizeProduct) {
+      setSizeStockError("Select a branch and garment.");
+      return;
+    }
+
+    const entries = (selectedSizeProduct.variants ?? [])
+      .map((v) => ({
+        variantId: v.id ?? "",
+        qty: Math.trunc(Number(sizeQuantities[v.id ?? v.sku] || 0)),
+      }))
+      .filter((entry) => entry.variantId && entry.qty > 0);
+
+    if (entries.length === 0) {
+      setSizeStockError("Enter a quantity greater than 0 for at least one size.");
+      return;
+    }
+
+    setIsSavingSizeStock(true);
+    setSizeStockError(null);
+    try {
+      for (const entry of entries) {
+        const res = await createInventoryMovementAction({
+          branchId: sizeStockBranchId,
+          variantId: entry.variantId,
+          type: "PURCHASE",
+          quantity: entry.qty,
+          note: sizeStockNote.trim() || "Size-wise stock-in",
+        });
+        if (!res.success) {
+          setSizeStockError(
+            res.message || "Failed to record stock movement for a size."
+          );
+          return;
+        }
+      }
+      setSizeStockModalOpen(false);
+      await refreshData();
+    } finally {
+      setIsSavingSizeStock(false);
+    }
+  };
 
   const openAdjustModal = (item?: IInventoryItem) => {
     setAdjustBranchId(
@@ -167,7 +387,7 @@ export function InventoryManager({
     );
     setAdjustType("PURCHASE");
     setAdjustQty("1");
-    setAdjustReason("");
+    setAdjustNote("");
     setAdjustError(null);
     setAdjustModalOpen(true);
   };
@@ -176,8 +396,7 @@ export function InventoryManager({
     const defaultFrom =
       item?.branchId ??
       (selectedBranchId !== "ALL" ? selectedBranchId : branches[0]?.id ?? "");
-    const defaultTo =
-      branches.find((b) => b.id !== defaultFrom)?.id ?? "";
+    const defaultTo = branches.find((b) => b.id !== defaultFrom)?.id ?? "";
     setFromBranchId(defaultFrom);
     setToBranchId(defaultTo);
     setTransferVariantId(
@@ -194,7 +413,7 @@ export function InventoryManager({
     setMovements([]);
     setIsLoadingLedger(true);
     try {
-      const res = await getStockLedgerAction(item.variantId, item.branchId);
+      const res = await getInventoryLedgerAction(item.variantId, item.branchId);
       if (res.success && Array.isArray(res.data)) {
         setMovements(res.data);
       }
@@ -209,24 +428,28 @@ export function InventoryManager({
       setAdjustError("Branch and variant are required.");
       return;
     }
-    const qty = Number(adjustQty);
+    let qty = Math.trunc(Number(adjustQty));
     if (!Number.isFinite(qty) || qty === 0) {
-      setAdjustError("Quantity must be non-zero.");
+      setAdjustError("Quantity must be a non-zero integer.");
       return;
+    }
+    // Deductions like DAMAGE should be negative integer
+    if (adjustType === "DAMAGE" && qty > 0) {
+      qty = -qty;
     }
 
     setIsAdjusting(true);
     setAdjustError(null);
     try {
-      const res = await adjustStockAction({
+      const res = await createInventoryMovementAction({
         branchId: adjustBranchId,
         variantId: adjustVariantId,
         type: adjustType,
         quantity: qty,
-        reason: adjustReason.trim() || undefined,
+        note: adjustNote.trim() || undefined,
       });
       if (!res.success) {
-        setAdjustError(res.message || "Failed to adjust stock.");
+        setAdjustError(res.message || "Failed to record inventory movement.");
         return;
       }
       setAdjustModalOpen(false);
@@ -246,7 +469,7 @@ export function InventoryManager({
       setTransferError("Source and destination branches must be different.");
       return;
     }
-    const qty = Number(transferQty);
+    const qty = Math.trunc(Number(transferQty));
     if (!Number.isFinite(qty) || qty <= 0) {
       setTransferError("Transfer quantity must be greater than 0.");
       return;
@@ -258,12 +481,11 @@ export function InventoryManager({
       const res = await createTransferAction({
         fromBranchId,
         toBranchId,
-        variantId: transferVariantId,
-        quantity: qty,
         note: transferNote.trim() || undefined,
+        items: [{ variantId: transferVariantId, quantity: qty }],
       });
       if (!res.success) {
-        setTransferError(res.message || "Failed to initiate transfer.");
+        setTransferError(res.message || "Failed to create transfer.");
         return;
       }
       setTransferModalOpen(false);
@@ -274,48 +496,73 @@ export function InventoryManager({
     }
   };
 
-  const handleReceiveTransfer = async (transferId: string) => {
-    setReceivingId(transferId);
+  const handleTransferAction = async (
+    transferId: string,
+    action: "dispatch" | "receive" | "cancel"
+  ) => {
+    setActionTransferId(transferId);
     try {
-      const res = await receiveTransferAction(transferId);
+      const res =
+        action === "dispatch"
+          ? await dispatchTransferAction(transferId)
+          : action === "receive"
+            ? await receiveTransferAction(transferId)
+            : await cancelTransferAction(transferId);
       if (res.success) {
         await refreshData();
       }
     } finally {
-      setReceivingId(null);
+      setActionTransferId(null);
     }
   };
 
   const matrixColumns: IDataTableColumn<IInventoryItem>[] = [
     {
       header: "Product & Variant",
-      cell: (row) => (
-        <div>
-          <p className="font-semibold text-slate-900 dark:text-slate-100">
-            {row.productName}
-          </p>
-          <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-            {row.sku}
-            {row.size || row.color
-              ? ` • ${[row.size, row.color].filter(Boolean).join(" / ")}`
-              : ""}
-          </p>
-        </div>
-      ),
+      cell: (row) => {
+        const pName = getProductName(row);
+        const vLabel = getVariantLabel(row);
+        const sku = getSku(row);
+        return (
+          <div>
+            <div className="flex items-center gap-2">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                {pName}
+              </p>
+              {vLabel && (
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {vLabel}
+                </span>
+              )}
+            </div>
+            <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+              {sku}
+            </p>
+          </div>
+        );
+      },
     },
     {
       header: "Branch",
-      cell: (row) => (
-        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-          {row.branchName || row.branchCode || row.branchId}
-        </span>
-      ),
+      cell: (row) => {
+        const b = getBranchLabel(row);
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            <span>{b.name}</span>
+            {b.code && (
+              <span className="font-mono text-[10px] text-slate-500">
+                ({b.code})
+              </span>
+            )}
+          </span>
+        );
+      },
     },
     {
       header: "Physical Stock",
       cell: (row) => (
         <span className="font-semibold text-slate-800 dark:text-slate-200">
-          {row.physicalStock}
+          {getPhysicalStock(row)}
         </span>
       ),
     },
@@ -323,31 +570,29 @@ export function InventoryManager({
       header: "Reserved (Online)",
       cell: (row) => (
         <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
-          {row.reservedStock}
+          {getReservedStock(row)}
         </span>
       ),
     },
     {
       header: "Available Stock",
       cell: (row) => {
-        const available =
-          row.availableStock ?? row.physicalStock - row.reservedStock;
-        const isLow = available <= (row.lowStockThreshold ?? 5);
+        const available = getAvailableStock(row);
+        const threshold = Number(row.lowStockAlert ?? row.lowStockThreshold ?? 5);
+        const isLow = available <= threshold;
         return (
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                available <= 0
-                  ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                  : isLow
-                    ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                    : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-              }`}
-            >
-              {isLow && <AlertTriangle className="h-3 w-3" />}
-              {available}
-            </span>
-          </div>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              available <= 0
+                ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                : isLow
+                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                  : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+            }`}
+          >
+            {isLow && <AlertTriangle className="h-3 w-3" />}
+            {available}
+          </span>
         );
       },
     },
@@ -357,6 +602,15 @@ export function InventoryManager({
       className: "text-right",
       cell: (row) => (
         <div className="inline-flex items-center justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => openPrintBarcodeModal(row)}
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            title="Print Barcodes"
+            aria-label="Print Barcodes"
+          >
+            <Printer className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={() => openAdjustModal(row)}
@@ -402,21 +656,32 @@ export function InventoryManager({
       ),
     },
     {
-      header: "Item",
-      cell: (row) => (
-        <div>
-          <p className="font-medium text-slate-900 dark:text-slate-100">
-            {row.productName || "Variant"}
-          </p>
-          {row.sku && (
-            <p className="font-mono text-xs text-slate-500">{row.sku}</p>
-          )}
-        </div>
-      ),
+      header: "Items",
+      cell: (row) => {
+        const firstItem = row.items?.[0];
+        const count = row.items?.length ?? 1;
+        return (
+          <div>
+            <p className="font-medium text-slate-900 dark:text-slate-100">
+              {firstItem?.productName || row.productName || "Transfer Item"}
+              {count > 1 ? ` (+${count - 1} more)` : ""}
+            </p>
+            {(firstItem?.sku || row.sku) && (
+              <p className="font-mono text-xs text-slate-500">
+                {firstItem?.sku || row.sku}
+              </p>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: "Qty",
-      cell: (row) => <span className="font-semibold">{row.quantity}</span>,
+      cell: (row) => {
+        const totalQty =
+          row.items?.reduce((s, it) => s + it.quantity, 0) ?? row.quantity ?? 0;
+        return <span className="font-semibold">{totalQty}</span>;
+      },
     },
     {
       header: "Status",
@@ -427,7 +692,9 @@ export function InventoryManager({
               ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
               : row.status === "CANCELLED"
                 ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                : row.status === "DISPATCHED" || row.status === "IN_TRANSIT"
+                  ? "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                  : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
           }`}
         >
           {row.status}
@@ -438,29 +705,68 @@ export function InventoryManager({
       header: "Actions",
       headerClassName: "text-right",
       className: "text-right",
-      cell: (row) =>
-        row.status === "PENDING" || row.status === "IN_TRANSIT" ? (
-          <button
-            type="button"
-            disabled={receivingId === row.id}
-            onClick={() => handleReceiveTransfer(row.id)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            <PackageCheck className="h-3.5 w-3.5" />
-            {receivingId === row.id ? "Receiving..." : "Receive Transfer"}
-          </button>
-        ) : (
+      cell: (row) => {
+        const busy = actionTransferId === row.id;
+        if (row.status === "PENDING") {
+          return (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleTransferAction(row.id, "dispatch")}
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-primary)] px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Dispatch
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleTransferAction(row.id, "cancel")}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                Cancel
+              </button>
+            </div>
+          );
+        }
+        if (row.status === "DISPATCHED" || row.status === "IN_TRANSIT") {
+          return (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleTransferAction(row.id, "receive")}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <PackageCheck className="h-3.5 w-3.5" />
+                Receive Transfer
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleTransferAction(row.id, "cancel")}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                Cancel
+              </button>
+            </div>
+          );
+        }
+        return (
           <span className="inline-flex items-center gap-1 text-xs text-slate-400">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            Completed
+            {row.status === "RECEIVED" ? "Completed" : "Closed"}
           </span>
-        ),
+        );
+      },
     },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
@@ -474,6 +780,16 @@ export function InventoryManager({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {initialProducts.length > 0 && (
+            <button
+              type="button"
+              onClick={openSizeStockModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Layers className="h-4 w-4 text-[var(--color-primary)]" />
+              Size-Wise Stock-In
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openAdjustModal()}
@@ -590,6 +906,161 @@ export function InventoryManager({
         />
       )}
 
+      {/* Quick Size-Wise Stock-In Modal */}
+      {sizeStockModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => !isSavingSizeStock && setSizeStockModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Quick Size-Wise Stock-In
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Receive stock across all sizes of a garment in one step.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSizeStockModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSizeStockSubmit} className="mt-4 space-y-4">
+              {sizeStockError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                  {sizeStockError}
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Branch *
+                  </label>
+                  <select
+                    required
+                    value={sizeStockBranchId}
+                    onChange={(e) => setSizeStockBranchId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    <option value="">Select branch</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Garment *
+                  </label>
+                  <select
+                    required
+                    value={selectedSizeProduct?.id ?? ""}
+                    onChange={(e) => {
+                      setSizeStockProductId(e.target.value);
+                      setSizeQuantities({});
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {initialProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {selectedSizeProduct && (
+                <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 dark:bg-slate-800/70">
+                      <tr>
+                        <th className="px-3 py-2">Size</th>
+                        <th className="px-3 py-2">SKU</th>
+                        <th className="px-3 py-2 text-right">Add Qty</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {(selectedSizeProduct.variants ?? []).map((v) => {
+                        const key = v.id ?? v.sku;
+                        const sizeLabel =
+                          v.attributes?.size ?? v.size ?? v.name ?? "STD";
+                        return (
+                          <tr key={key}>
+                            <td className="px-3 py-2 font-bold">{sizeLabel}</td>
+                            <td className="px-3 py-2 font-mono text-slate-500">
+                              {v.sku}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <input
+                                type="number"
+                                min={0}
+                                value={sizeQuantities[key] ?? ""}
+                                onChange={(e) =>
+                                  setSizeQuantities((prev) => ({
+                                    ...prev,
+                                    [key]: e.target.value,
+                                  }))
+                                }
+                                placeholder="0"
+                                className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-semibold dark:border-slate-700 dark:bg-slate-800"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  Purchase / Batch Note
+                </label>
+                <input
+                  type="text"
+                  value={sizeStockNote}
+                  onChange={(e) => setSizeStockNote(e.target.value)}
+                  placeholder="e.g. Winter Batch #12"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSizeStockModalOpen(false)}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium dark:border-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingSizeStock}
+                  className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  {isSavingSizeStock ? "Receiving..." : "Receive Size Stock"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Stock-In / Adjust Modal */}
       {adjustModalOpen && (
         <div
@@ -602,7 +1073,7 @@ export function InventoryManager({
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Stock-In / Adjustment
+                Stock-In / Movement
               </h3>
               <button
                 type="button"
@@ -664,13 +1135,14 @@ export function InventoryManager({
                   <select
                     value={adjustType}
                     onChange={(e) =>
-                      setAdjustType(e.target.value as StockAdjustmentType)
+                      setAdjustType(e.target.value as StockMovementType)
                     }
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
                   >
                     <option value="PURCHASE">Purchase (Stock-In)</option>
                     <option value="DAMAGE">Damage (Deduct)</option>
-                    <option value="CORRECTION">Correction (+/-)</option>
+                    <option value="ADJUSTMENT">Adjustment (+/-)</option>
+                    <option value="ONLINE_RETURN">Online Return (+)</option>
                   </select>
                 </div>
 
@@ -689,11 +1161,11 @@ export function InventoryManager({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium">Reason</label>
+                <label className="mb-1 block text-xs font-medium">Note</label>
                 <input
                   type="text"
-                  value={adjustReason}
-                  onChange={(e) => setAdjustReason(e.target.value)}
+                  value={adjustNote}
+                  onChange={(e) => setAdjustNote(e.target.value)}
                   placeholder="Supplier PO #1042, cycle count, etc."
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
                 />
@@ -712,7 +1184,7 @@ export function InventoryManager({
                   disabled={isAdjusting}
                   className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 >
-                  {isAdjusting ? "Saving..." : "Apply Adjustment"}
+                  {isAdjusting ? "Saving..." : "Apply Movement"}
                 </button>
               </div>
             </form>
@@ -871,7 +1343,7 @@ export function InventoryManager({
                   Stock Movement Ledger
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {ledgerItem.productName} • {ledgerItem.sku}
+                  {getProductName(ledgerItem)} • {getSku(ledgerItem)}
                 </p>
               </div>
               <button
@@ -899,45 +1371,59 @@ export function InventoryManager({
                 </div>
               ) : (
                 <ul className="space-y-3">
-                  {movements.map((mv) => (
-                    <li
-                      key={mv.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/50"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
-                          {mv.type}
-                        </span>
-                        <span
-                          className={`font-mono font-bold ${
-                            mv.quantityDelta >= 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-red-600 dark:text-red-400"
-                          }`}
-                        >
-                          {mv.quantityDelta >= 0
-                            ? `+${mv.quantityDelta}`
-                            : mv.quantityDelta}
-                        </span>
-                      </div>
-                      {mv.reason && (
-                        <p className="mt-1 text-slate-600 dark:text-slate-300">
-                          {mv.reason}
-                        </p>
-                      )}
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-                        <span>{mv.createdByName || "System"}</span>
-                        <span>
-                          {new Date(mv.createdAt).toLocaleString()}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
+                  {movements.map((mv) => {
+                    const delta = mv.quantity ?? mv.quantityDelta ?? 0;
+                    return (
+                      <li
+                        key={mv.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/50"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {mv.type}
+                          </span>
+                          <span
+                            className={`font-mono font-bold ${
+                              delta >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-red-600 dark:text-red-400"
+                            }`}
+                          >
+                            {delta >= 0 ? `+${delta}` : delta}
+                          </span>
+                        </div>
+                        {(mv.note || mv.reason) && (
+                          <p className="mt-1 text-slate-600 dark:text-slate-300">
+                            {mv.note || mv.reason}
+                          </p>
+                        )}
+                        <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>{mv.createdByName || "System"}</span>
+                          <span>
+                            {new Date(mv.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
           </div>
         </div>
+      )}
+      {printTarget && (
+        <BarcodeStickerModal
+          isOpen={Boolean(printTarget)}
+          onClose={() => setPrintTarget(null)}
+          productName={printTarget.productName}
+          variantLabel={printTarget.variantLabel}
+          sku={printTarget.sku}
+          barcode={printTarget.barcode}
+          price={printTarget.price}
+          defaultQty={printTarget.defaultQty}
+          defaultStoreName={printTarget.defaultStoreName}
+        />
       )}
     </div>
   );

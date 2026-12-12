@@ -2,10 +2,12 @@ import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { StorefrontCatalog } from "../../components/module/custom/storefront/StorefrontCatalog";
 import { SIGNIN_ROUTE } from "../../lib/auth-utils";
+import { getChannelConfigAction } from "../../services/custom/channel.service";
 import {
-  getChannelConfigAction,
+  getStorefrontBrandsAction,
+  getStorefrontCategoriesAction,
   getStorefrontProductsAction,
-} from "../../services/custom/channel.service";
+} from "../../services/commerce/storefront.service";
 
 async function DynamicStorefront() {
   const channelRes = await getChannelConfigAction();
@@ -18,15 +20,28 @@ async function DynamicStorefront() {
     redirect(SIGNIN_ROUTE);
   }
 
-  const productsRes = await getStorefrontProductsAction();
+  const [productsRes, categoriesRes, brandsRes] = await Promise.all([
+    getStorefrontProductsAction(),
+    getStorefrontCategoriesAction(),
+    getStorefrontBrandsAction(),
+  ]);
+
   const products =
     productsRes.success && Array.isArray(productsRes.data)
       ? productsRes.data
       : [];
+  const categories =
+    categoriesRes.success && Array.isArray(categoriesRes.data)
+      ? categoriesRes.data
+      : [];
+  const brands =
+    brandsRes.success && Array.isArray(brandsRes.data) ? brandsRes.data : [];
 
   return (
     <StorefrontCatalog
       products={products}
+      categories={categories}
+      brands={brands}
       enablePosTerminal={channelConfig.enablePosTerminal}
     />
   );

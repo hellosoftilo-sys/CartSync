@@ -6,7 +6,8 @@ import { BranchProvider } from "../../context/BranchContext";
 import { SIGNIN_ROUTE } from "../../lib/auth-utils";
 import { getSessionUser } from "../../services/core/auth.service";
 import { getMyPermissions } from "../../services/core/rbac.service";
-import { getBranchesAction } from "../../services/custom/branch.service";
+import { getBranchesAction } from "../../services/commerce/branch.service";
+import { getChannelConfigAction } from "../../services/custom/channel.service";
 
 async function AuthenticatedDashboard({
   children,
@@ -18,10 +19,15 @@ async function AuthenticatedDashboard({
     redirect(SIGNIN_ROUTE);
   }
 
-  const [permissionsRes, branchesRes] = await Promise.all([
+  const [permissionsRes, branchesRes, channelRes] = await Promise.all([
     getMyPermissions(),
     getBranchesAction(),
+    getChannelConfigAction(),
   ]);
+  const enablePosTerminal =
+    channelRes.success && channelRes.data
+      ? Boolean(channelRes.data.enablePosTerminal)
+      : true;
   const initialBranches =
     branchesRes.success && Array.isArray(branchesRes.data)
       ? branchesRes.data
@@ -42,7 +48,9 @@ async function AuthenticatedDashboard({
       initialIsSuperAdmin={initialIsSuperAdmin}
     >
       <BranchProvider user={user} initialBranches={initialBranches}>
-        <DashboardShell user={user}>{children}</DashboardShell>
+        <DashboardShell user={user} enablePosTerminal={enablePosTerminal}>
+          {children}
+        </DashboardShell>
       </BranchProvider>
     </PermissionProvider>
   );

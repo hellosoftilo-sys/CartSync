@@ -74,3 +74,31 @@ body {
 .dark .scrollbar-thin:hover::-webkit-scrollbar-thumb {
   background-color: rgba(100, 116, 139, 0.5);
 }
+
+@media screen {
+  #cartsync-print-portal {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 0;
+  }
+  body > *:not(#cartsync-print-portal) {
+    display: none !important;
+  }
+  #cartsync-print-portal,
+  #cartsync-print-portal * {
+    visibility: visible !important;
+  }
+  #cartsync-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
