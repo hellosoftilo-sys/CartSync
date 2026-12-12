@@ -24,6 +24,7 @@ import {
   User,
   UserCheck,
   Users,
+  Wallet,
   Warehouse,
   X,
   type LucideIcon,
@@ -52,6 +53,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Package,
   Receipt,
   UserCheck,
+  Wallet,
   Warehouse,
   Store,
 };

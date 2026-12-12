@@ -1,16 +1,18 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Printer, Store } from "lucide-react";
+import { ArrowLeftRight, Printer, Store } from "lucide-react";
 import { useBranch } from "../../../../context/BranchContext";
 import { formatBdt } from "../../../../lib/formatters";
 import {
+  getOrdersAction,
   updateOrderStatusAction,
   type IOrder,
   type OrderChannel,
   type OrderStatus,
 } from "../../../../services/commerce/order.service";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
+import { ExchangeReturnModal } from "../../../orders/ExchangeReturnModal";
 import { ThermalReceiptModal } from "../pos/ThermalReceiptModal";
 
 export interface OrdersTableProps {
@@ -40,6 +42,7 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
   const [branchFilter, setBranchFilter] = useState<string>("GLOBAL");
 
   const [receiptOrder, setReceiptOrder] = useState<IOrder | null>(null);
+  const [exchangeOrder, setExchangeOrder] = useState<IOrder | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   const effectiveBranchId =
@@ -190,18 +193,33 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
       header: "Actions",
       headerClassName: "text-right",
       className: "text-right",
-      cell: (row) => (
-        <div className="inline-flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => setReceiptOrder(row)}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            title="Reprint thermal receipt"
-          >
-            <Printer className="h-4 w-4" />
-          </button>
-        </div>
-      ),
+      cell: (row) => {
+        const canExchange =
+          row.status === "COMPLETED" || row.status === "DELIVERED";
+        return (
+          <div className="inline-flex items-center justify-end gap-1">
+            {canExchange && (
+              <button
+                type="button"
+                onClick={() => setExchangeOrder(row)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] dark:border-slate-700 dark:text-slate-200"
+                title="Exchange / Return"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                <span>Exchange / Return</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setReceiptOrder(row)}
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              title="Reprint thermal receipt"
+            >
+              <Printer className="h-4 w-4" />
+            </button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -286,6 +304,24 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
       <ThermalReceiptModal
         order={receiptOrder}
         onClose={() => setReceiptOrder(null)}
+      />
+
+      <ExchangeReturnModal
+        isOpen={Boolean(exchangeOrder)}
+        onClose={() => setExchangeOrder(null)}
+        initialOrder={exchangeOrder}
+        onExchangeSuccess={({ orderId, updatedOrder }) => {
+          if (updatedOrder) {
+            setOrders((prev) =>
+              prev.map((o) => (o.id === orderId ? updatedOrder : o))
+            );
+          }
+          void getOrdersAction().then((res) => {
+            if (res.success && Array.isArray(res.data)) {
+              setOrders(res.data);
+            }
+          });
+        }}
       />
     </div>
   );

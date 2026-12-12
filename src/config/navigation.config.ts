@@ -50,6 +50,14 @@ export const commerceNavItems: INavSection[] = [
         matchPaths: ["/pos"],
       },
       {
+        title: "Cash & Expenses",
+        href: "/dashboard/cash-register",
+        icon: "Wallet",
+        role: ALL_ROLES,
+        permission: "pos.checkout",
+        matchPaths: ["/dashboard/cash-register"],
+      },
+      {
         title: "Sales & Orders",
         href: "/dashboard/orders",
         icon: "Receipt",

@@ -11,6 +11,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   Barcode,
   CheckCircle2,
   CreditCard,
@@ -27,6 +28,7 @@ import {
   Store,
   Trash2,
   UserPlus,
+  Wallet,
   X,
 } from "lucide-react";
 import { siteConfig } from "../../../../config/site.config";
@@ -34,6 +36,7 @@ import { useBranch } from "../../../../context/BranchContext";
 import { useBarcodeScanner } from "../../../../hooks/useBarcodeScanner";
 import { formatBdt } from "../../../../lib/formatters";
 import {
+  getProductsAction,
   lookupProductByCodeAction,
   type IProduct,
   type IProductVariant,
@@ -48,7 +51,18 @@ import {
   type IPaymentDetailDto,
   type PaymentMethod,
 } from "../../../../services/commerce/order.service";
+import {
+  getActiveShift,
+  type ICashShift,
+} from "../../../../services/cash-shifts.service";
 import { ThermalReceiptModal } from "./ThermalReceiptModal";
+import { ExchangeReturnModal } from "../../../orders/ExchangeReturnModal";
+import {
+  CloseShiftModal,
+  OpenRegisterModal,
+  PettyCashExpenseModal,
+} from "../cash-register/CashShiftModals";
+import { ShiftZReportPrint } from "../../../print/ShiftZReportPrint";
 
 export interface PosTerminalProps {
   initialProducts: IProduct[];
@@ -189,7 +203,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [products] = useState<IProduct[]>(initialProducts);
+  const [products, setProducts] = useState<IProduct[]>(initialProducts);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [viewMode, setViewMode] = useState<"GRID" | "LIST">("GRID");
@@ -240,6 +254,86 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
   // Receipt Modal
   const [completedOrder, setCompletedOrder] = useState<IOrder | null>(null);
+  // Exchange / Return Modal
+  const [exchangeModalOpen, setExchangeModalOpen] = useState(false);
+
+  // Cash Register Shift State
+  const [activeShift, setActiveShift] = useState<ICashShift | null>(null);
+  const [isLoadingShift, setIsLoadingShift] = useState(false);
+  const [openRegisterModalOpen, setOpenRegisterModalOpen] = useState(false);
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [closeShiftModalOpen, setCloseShiftModalOpen] = useState(false);
+  const [zReportShift, setZReportShift] = useState<ICashShift | null>(null);
+  const [shiftToast, setShiftToast] = useState<string | null>(null);
+  const shiftToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skippedBranchesRef = useRef<Set<string>>(new Set());
+
+  const showShiftToast = useCallback((message: string) => {
+    setShiftToast(message);
+    if (shiftToastTimerRef.current) clearTimeout(shiftToastTimerRef.current);
+    shiftToastTimerRef.current = setTimeout(() => setShiftToast(null), 3500);
+  }, []);
+
+  const refreshActiveShift = useCallback(
+    async (autoPromptIfClosed = false) => {
+      if (!activeBranchId) {
+        setActiveShift(null);
+        return;
+      }
+      setIsLoadingShift(true);
+      try {
+        const res = await getActiveShift(activeBranchId);
+        const shift = res.success ? (res.data ?? null) : null;
+        setActiveShift(shift);
+        if (
+          autoPromptIfClosed &&
+          res.success &&
+          !shift &&
+          !skippedBranchesRef.current.has(activeBranchId)
+        ) {
+          setOpenRegisterModalOpen(true);
+        }
+      } finally {
+        setIsLoadingShift(false);
+      }
+    },
+    [activeBranchId]
+  );
+
+  useEffect(() => {
+    if (!activeBranchId) return;
+    let cancelled = false;
+    void getActiveShift(activeBranchId).then((res) => {
+      if (cancelled) return;
+      const shift = res.success ? (res.data ?? null) : null;
+      setActiveShift(shift);
+      if (
+        res.success &&
+        !shift &&
+        !skippedBranchesRef.current.has(activeBranchId)
+      ) {
+        setOpenRegisterModalOpen(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBranchId]);
+
+  useEffect(() => {
+    if (!zReportShift) return;
+    const timer = setTimeout(() => {
+      window.print();
+    }, 120);
+    const handleAfterPrint = () => {
+      setZReportShift(null);
+    };
+    window.addEventListener("afterprint", handleAfterPrint);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
+  }, [zReportShift]);
 
   const cartRef = useRef<CartItem[]>(cart);
   useEffect(() => {
@@ -247,7 +341,13 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   }, [cart]);
 
   const isModalOpen = Boolean(
-    variantPickerProduct || paymentModalOpen || completedOrder
+    variantPickerProduct ||
+      paymentModalOpen ||
+      completedOrder ||
+      exchangeModalOpen ||
+      openRegisterModalOpen ||
+      expenseModalOpen ||
+      closeShiftModalOpen
   );
 
   const focusSearchInput = useCallback(() => {
@@ -706,6 +806,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       setFoundCustomer(null);
       setDiscountValue("");
       setCashTendered("");
+      void refreshActiveShift(false);
     } finally {
       setIsCheckingOut(false);
     }
@@ -738,7 +839,47 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <div className="hidden items-center gap-2 text-[11px] text-slate-500 md:flex">
+          {/* Live Cash Register Status Pill */}
+          {isLoadingShift && !activeShift ? (
+            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+              Checking Register...
+            </span>
+          ) : activeShift ? (
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>
+                  Register Open • Drawer:{" "}
+                  {formatBdt(activeShift.expectedCashInDrawer)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setExpenseModalOpen(true)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                + Expense
+              </button>
+              <button
+                type="button"
+                onClick={() => setCloseShiftModalOpen(true)}
+                className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950"
+              >
+                Close Shift
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpenRegisterModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>Open Register</span>
+            </button>
+          )}
+
+          <div className="hidden items-center gap-2 text-[11px] text-slate-500 xl:flex">
             <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono dark:border-slate-700 dark:bg-slate-800">
               F2
             </kbd>
@@ -748,6 +889,15 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
             </kbd>
             <span>Checkout</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setExchangeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            <span>Exchange / Return</span>
+          </button>
 
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800">
             <Store className="h-3.5 w-3.5 text-[var(--color-primary)]" />
@@ -1619,6 +1769,95 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         order={completedOrder}
         onClose={() => setCompletedOrder(null)}
       />
+
+      {/* Garment Exchange & Return Modal */}
+      <ExchangeReturnModal
+        isOpen={exchangeModalOpen}
+        onClose={() => setExchangeModalOpen(false)}
+        products={products}
+        onExchangeSuccess={() => {
+          void getProductsAction().then((res) => {
+            if (res.success && Array.isArray(res.data)) {
+              setProducts(res.data);
+            }
+          });
+          void refreshActiveShift(false);
+        }}
+      />
+
+      {/* Open Cash Drawer Modal */}
+      <OpenRegisterModal
+        isOpen={openRegisterModalOpen}
+        branchId={activeBranchId}
+        branchName={activeBranch?.name}
+        allowSkip
+        onClose={() => {
+          if (activeBranchId) {
+            skippedBranchesRef.current.add(activeBranchId);
+          }
+          setOpenRegisterModalOpen(false);
+        }}
+        onSuccess={(shift) => {
+          if (activeBranchId) {
+            skippedBranchesRef.current.delete(activeBranchId);
+          }
+          setActiveShift(shift);
+          setOpenRegisterModalOpen(false);
+          showShiftToast(
+            `Register opened with ${formatBdt(shift.openingCash)} float.`
+          );
+        }}
+      />
+
+      {/* Petty Cash Expense Modal */}
+      {activeShift && (
+        <PettyCashExpenseModal
+          isOpen={expenseModalOpen}
+          shiftId={activeShift.id}
+          onClose={() => setExpenseModalOpen(false)}
+          onSuccess={(message) => {
+            setExpenseModalOpen(false);
+            showShiftToast(message);
+            void refreshActiveShift(false);
+          }}
+        />
+      )}
+
+      {/* Day-End Cash Reconciliation & Close Shift Modal */}
+      <CloseShiftModal
+        isOpen={closeShiftModalOpen}
+        shift={activeShift}
+        onClose={() => setCloseShiftModalOpen(false)}
+        onSuccess={(closedShift) => {
+          setCloseShiftModalOpen(false);
+          setActiveShift(null);
+          setCompletedOrder(null);
+          setZReportShift(closedShift);
+          showShiftToast("Shift closed. Printing 80mm Z-Report...");
+        }}
+      />
+
+      {/* 80mm Thermal Z-Report Portal */}
+      <ShiftZReportPrint shift={zReportShift} />
+
+      {/* Floating Shift Action Toast */}
+      {shiftToast && (
+        <div
+          role="status"
+          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-600 px-4 py-3 text-xs font-semibold text-white shadow-lg dark:border-emerald-800"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{shiftToast}</span>
+          <button
+            type="button"
+            onClick={() => setShiftToast(null)}
+            aria-label="Dismiss notification"
+            className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Floating Barcode Scan Error Toast */}
       {scanToast && (

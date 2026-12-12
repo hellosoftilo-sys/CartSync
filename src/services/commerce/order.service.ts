@@ -40,6 +40,8 @@ export interface IOrderItem {
   size?: string | null;
   color?: string | null;
   quantity: number;
+  returnedQuantity?: number;
+  returnedQty?: number;
   unitPrice: number;
   discount?: number;
   totalPrice: number;
@@ -139,6 +141,7 @@ export const getOrdersAction = async (params?: {
   channel?: string;
   status?: string;
   date?: string;
+  search?: string;
 }): Promise<IApiResponse<IOrder[]>> => {
   const query = new URLSearchParams();
   if (params?.branchId && params.branchId !== "ALL") {
@@ -151,14 +154,30 @@ export const getOrdersAction = async (params?: {
     query.set("status", params.status);
   }
   if (params?.date) query.set("date", params.date);
+  if (params?.search?.trim()) query.set("search", params.search.trim());
   const qs = query.toString();
   const res = await serverFetch.get(`/orders${qs ? `?${qs}` : ""}`);
   return parseApiResponse<IOrder[]>(res);
 };
 
+export const getOrderByIdAction = async (
+  orderId: string
+): Promise<IApiResponse<IOrder>> => {
+  if (!orderId?.trim()) {
+    return { success: false, message: "Order ID is required" };
+  }
+  const res = await serverFetch.get(
+    `/orders/${encodeURIComponent(orderId.trim())}`
+  );
+  return parseApiResponse<IOrder>(res);
+};
+
 export const getOrderByInvoiceAction = async (
   invoiceNo: string
 ): Promise<IApiResponse<IOrder>> => {
+  if (!invoiceNo?.trim()) {
+    return { success: false, message: "Invoice number is required" };
+  }
   const res = await serverFetch.get(
     `/orders/invoice/${encodeURIComponent(invoiceNo.trim())}`
   );
@@ -214,6 +233,65 @@ export const updateOrderStatusAction = async (
     revalidatePath("/dashboard/orders");
     revalidatePath("/dashboard/inventory");
     revalidatePath("/dashboard/customers");
+  }
+  return parsed;
+};
+
+export type ReturnCondition = "RESELLABLE" | "DAMAGED";
+
+export interface IExchangeReturnItemDto {
+  orderItemId: string;
+  variantId: string;
+  quantity: number;
+  condition: ReturnCondition;
+  reason?: string;
+}
+
+export interface IExchangeReplacementItemDto {
+  variantId: string;
+  quantity: number;
+}
+
+export interface IOrderExchangeDto {
+  branchId: string;
+  returnItems: IExchangeReturnItemDto[];
+  replacementItems?: IExchangeReplacementItemDto[];
+  paymentMethod?: PaymentMethod;
+  note?: string;
+}
+
+export interface IOrderExchangeResult {
+  id?: string;
+  exchangeNumber?: string;
+  exchangeInvoiceNumber?: string;
+  invoiceNumber?: string;
+  order?: IOrder;
+  returnedTotal?: number;
+  replacementTotal?: number;
+  netDifference?: number;
+  paidAmount?: number;
+  refundAmount?: number;
+  paymentMethod?: string;
+  refundMethod?: string;
+  createdAt?: string;
+}
+
+export const exchangeOrderAction = async (
+  orderId: string,
+  payload: IOrderExchangeDto
+): Promise<IApiResponse<IOrderExchangeResult>> => {
+  const body = cleanPayload(payload as unknown as Record<string, unknown>);
+  const res = await serverFetch.post(`/orders/${orderId}/exchange`, {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const parsed = await parseApiResponse<IOrderExchangeResult>(res);
+  if (parsed.success) {
+    revalidatePath("/dashboard/orders");
+    revalidatePath("/dashboard/inventory");
+    revalidatePath("/dashboard/products");
+    revalidatePath("/dashboard/customers");
+    revalidatePath("/pos");
   }
   return parsed;
 };

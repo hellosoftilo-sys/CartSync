@@ -86,8 +86,8 @@ export const siteConfig: ISiteConfig = {
   // Public SaaS preset : allowPublicSignup=true,  enableUserPortal=true,  enablePublicLanding=true
   // Private CRM preset : allowPublicSignup=false, enableUserPortal=false, enablePublicLanding=false
   features: {
-    allowPublicSignup: false,
-    enableUserPortal: false,
+    allowPublicSignup: true,
+    enableUserPortal: true,
     enablePublicLanding: true,
     requirePasswordChangeOnFirstLogin: false,
   },
