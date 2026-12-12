@@ -2,9 +2,11 @@ import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { DashboardShell } from "../../components/shared/DashboardShell";
 import { PermissionProvider } from "../../components/shared/PermissionProvider";
+import { BranchProvider } from "../../context/BranchContext";
 import { SIGNIN_ROUTE } from "../../lib/auth-utils";
 import { getSessionUser } from "../../services/core/auth.service";
 import { getMyPermissions } from "../../services/core/rbac.service";
+import { getBranchesAction } from "../../services/custom/branch.service";
 
 async function AuthenticatedDashboard({
   children,
@@ -16,7 +18,14 @@ async function AuthenticatedDashboard({
     redirect(SIGNIN_ROUTE);
   }
 
-  const permissionsRes = await getMyPermissions();
+  const [permissionsRes, branchesRes] = await Promise.all([
+    getMyPermissions(),
+    getBranchesAction(),
+  ]);
+  const initialBranches =
+    branchesRes.success && Array.isArray(branchesRes.data)
+      ? branchesRes.data
+      : [];
   const initialPermissions =
     permissionsRes.success && permissionsRes.data
       ? permissionsRes.data.effectivePermissions ?? []
@@ -32,7 +41,9 @@ async function AuthenticatedDashboard({
       initialPermissions={initialPermissions}
       initialIsSuperAdmin={initialIsSuperAdmin}
     >
-      <DashboardShell user={user}>{children}</DashboardShell>
+      <BranchProvider user={user} initialBranches={initialBranches}>
+        <DashboardShell user={user}>{children}</DashboardShell>
+      </BranchProvider>
     </PermissionProvider>
   );
 }

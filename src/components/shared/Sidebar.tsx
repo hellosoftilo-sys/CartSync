@@ -13,12 +13,15 @@ import {
   KeyRound,
   LayoutDashboard,
   Mail,
+  Package,
   Server,
   Settings,
   Shield,
   ShieldCheck,
+  Store,
   User,
   Users,
+  Warehouse,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -42,6 +45,9 @@ const ICON_MAP: Record<string, LucideIcon> = {
   HardDrive,
   Mail,
   Server,
+  Package,
+  Warehouse,
+  Store,
 };
 
 const SIDEBAR_STORAGE_KEY = `${siteConfig.appSlug}_sidebar_sections`;

@@ -1,9 +1,26 @@
-import React from "react";
+import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AdminTabsLayout } from "../../../../components/shared/AdminTabsLayout";
+import { SalesChannelsCard } from "../../../../components/module/custom/settings/SalesChannelsCard";
 import { siteConfig } from "../../../../config/site.config";
 import { SIGNIN_ROUTE } from "../../../../lib/auth-utils";
 import { getSessionUser } from "../../../../services/core/auth.service";
+import { getChannelConfigAction } from "../../../../services/custom/channel.service";
+
+async function SalesChannelsSection() {
+  const res = await getChannelConfigAction();
+  const initialConfig =
+    res.success && res.data
+      ? res.data
+      : { enableStorefront: true, enablePosTerminal: true };
+
+  return (
+    <SalesChannelsCard
+      initialConfig={initialConfig}
+      loadError={!res.success ? res.message : null}
+    />
+  );
+}
 
 export default async function AdminSettingsPage() {
   const user = await getSessionUser();
@@ -120,6 +137,14 @@ export default async function AdminSettingsPage() {
             </ul>
           </div>
         </div>
+
+        <Suspense
+          fallback={
+            <div className="h-48 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+          }
+        >
+          <SalesChannelsSection />
+        </Suspense>
       </div>
     </AdminTabsLayout>
   );

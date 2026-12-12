@@ -35,7 +35,42 @@ export const getCommonNavItems = (role: IUserRole): INavSection[] => {
 };
 
 /**
- * 2. Core Admin & Super Admin Navigation (সিস্টেম ও ইউজার ম্যানেজমেন্ট)
+ * 2. Commerce & Inventory Navigation (CartSync Multi-Branch & Catalog)
+ */
+export const commerceNavItems: INavSection[] = [
+  {
+    title: "Commerce & Inventory",
+    items: [
+      {
+        title: "Products & Catalog",
+        href: "/dashboard/products",
+        icon: "Package",
+        role: ALL_ROLES,
+        permission: "catalog.view",
+        matchPaths: ["/dashboard/products"],
+      },
+      {
+        title: "Inventory & Transfers",
+        href: "/dashboard/inventory",
+        icon: "Warehouse",
+        role: ALL_ROLES,
+        permission: "inventory.view",
+        matchPaths: ["/dashboard/inventory"],
+      },
+      {
+        title: "Branches & Warehouses",
+        href: "/dashboard/branches",
+        icon: "Store",
+        role: ALL_ROLES,
+        permission: "branches.manage",
+        matchPaths: ["/dashboard/branches"],
+      },
+    ],
+  },
+];
+
+/**
+ * 3. Core Admin & Super Admin Navigation (সিস্টেম ও ইউজার ম্যানেজমেন্ট)
  */
 export const adminNavItems: INavSection[] = [
   {
@@ -121,11 +156,11 @@ export const getNavItemsByRole = (role: IUserRole): INavSection[] => {
   switch (role) {
     case IUserRole.SUPER_ADMIN:
     case IUserRole.ADMIN:
-      roleSpecificNav = adminNavItems;
+      roleSpecificNav = [...commerceNavItems, ...adminNavItems];
       break;
 
     case IUserRole.USER:
-      roleSpecificNav = userNavItems;
+      roleSpecificNav = [...commerceNavItems, ...userNavItems];
       break;
 
     default:

@@ -39,6 +39,8 @@ export interface ISiteFeatures {
 export interface ISiteConfig {
   /** Human-readable product name (page titles, emails, sidebar header). */
   appName: string;
+  /** Brand tagline shown in storefront and headers. */
+  tagline: string;
   /**
    * Machine-safe namespace used to prefix cookies & storage keys.
    * Use lowercase letters, digits and underscores only (e.g. "acme_crm").
@@ -59,13 +61,14 @@ export interface ISiteConfig {
 export const siteConfig: ISiteConfig = {
   // ── Identity & Branding ───────────────────────────────────────────────────
   appName: "CartSync",
+  tagline: "One Stock. Every Channel.",
   appSlug: "CartSync",
   description:
-    "Frontend Core Engine — a configurable foundation for SaaS portals and internal business software.",
+    "One Stock. Every Channel. — Unified Multi-Branch POS, Inventory & Storefront Platform.",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
   logoUrl: "/logo.png",
   faviconUrl: "/favicon.ico",
-  supportEmail: "support@example.com",
+  supportEmail: "support@cartsync.io",
 
   // ── Theme (injected as CSS variables in the root layout) ─────────────────
   theme: {
@@ -85,7 +88,7 @@ export const siteConfig: ISiteConfig = {
   features: {
     allowPublicSignup: false,
     enableUserPortal: false,
-    enablePublicLanding: false,
+    enablePublicLanding: true,
     requirePasswordChangeOnFirstLogin: false,
   },
 };

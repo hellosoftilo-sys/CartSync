@@ -50,6 +50,7 @@ export interface IAuthUser {
   email: string;
   role: IUserRole;
   avatar?: string;
+  branchId?: string | null;
   mustChangePassword?: boolean;
 }
 
@@ -66,6 +67,7 @@ export interface IJwtPayload {
   email?: string;
   role?: string;
   avatar?: string;
+  branchId?: string | null;
   mustChangePassword?: boolean;
   iat?: number;
   exp?: number;

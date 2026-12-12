@@ -31,7 +31,7 @@ export const authRoutes: string[] = [
  */
 export const commonProtectedRoutes: RouteConfig = {
   exact: [MY_PROFILE_ROUTE, "/settings", CHANGE_PASSWORD_ROUTE],
-  patterns: [],
+  patterns: [/^\/dashboard(\/.*)?$/],
 };
 
 /**
@@ -198,6 +198,7 @@ export const normalizeAuthUser = (payload: IJwtPayload): IAuthUser | null => {
     email: payload.email ?? "",
     role: payload.role,
     avatar: payload.avatar,
+    branchId: payload.branchId ?? null,
     mustChangePassword: payload.mustChangePassword === true,
   };
 };
