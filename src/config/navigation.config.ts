@@ -28,6 +28,14 @@ export const getCommonNavItems = (role: IUserRole): INavSection[] => {
           href: defaultDashboard,
           icon: "LayoutDashboard",
           role: ALL_ROLES,
+          permission: [
+            "analytics.view",
+            "analytics.view_profit",
+            "products.manage",
+            "branches.manage",
+            "users.manage",
+            "settings.manage",
+          ],
         },
       ],
     },
@@ -115,6 +123,7 @@ export const adminNavItems: INavSection[] = [
         href: "/admin/users",
         icon: "Users",
         role: [IUserRole.ADMIN, IUserRole.SUPER_ADMIN],
+        permission: ["users.manage", "roles.manage"],
         matchPaths: [
           "/admin/users",
           "/admin/dashboard/users",
@@ -128,6 +137,7 @@ export const adminNavItems: INavSection[] = [
         href: "/admin/settings",
         icon: "Settings",
         role: [IUserRole.ADMIN, IUserRole.SUPER_ADMIN],
+        permission: ["settings.manage", "system.manage"],
         matchPaths: [
           "/admin/settings",
           "/admin/dashboard/settings",

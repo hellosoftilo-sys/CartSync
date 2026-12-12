@@ -104,9 +104,12 @@ export function Sidebar({ user, isOpen, onClose }: SidebarProps) {
     return getNavItemsByRole(user.role)
       .map((section) => ({
         ...section,
-        items: section.items.filter(
-          (item) => !item.permission || hasPermission(item.permission)
-        ),
+        items: section.items.filter((item) => {
+          if (!item.permission) return true;
+          return Array.isArray(item.permission)
+            ? item.permission.some((perm) => hasPermission(perm))
+            : hasPermission(item.permission);
+        }),
       }))
       .filter((section) => section.items.length > 0);
   }, [user.role, hasPermission]);

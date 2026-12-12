@@ -15,6 +15,36 @@ export const CHANGE_PASSWORD_ROUTE = "/change-password";
 export const MY_PROFILE_ROUTE = "/my-profile";
 export const ADMIN_DASHBOARD_ROUTE = "/admin/dashboard";
 export const USER_DASHBOARD_ROUTE = "/user/dashboard";
+export const POS_ROUTE = "/pos";
+
+export const DASHBOARD_MANAGEMENT_PERMISSIONS = [
+  "analytics.view",
+  "analytics.view_profit",
+  "products.manage",
+  "branches.manage",
+  "users.manage",
+  "settings.manage",
+] as const;
+
+export const hasPermission = (
+  user: Pick<IAuthUser, "role" | "permissions"> | null | undefined,
+  perm: string
+): boolean => {
+  if (!user) return false;
+  if (user.role === IUserRole.SUPER_ADMIN) return true;
+  if (user.permissions?.includes("*")) return true;
+  return Boolean(user.permissions?.includes(perm));
+};
+
+export const hasDashboardManagementPermission = (
+  user: Pick<IAuthUser, "role" | "permissions"> | null | undefined
+): boolean => {
+  if (!user) return false;
+  if (user.role === IUserRole.SUPER_ADMIN) return true;
+  return DASHBOARD_MANAGEMENT_PERMISSIONS.some((perm) =>
+    hasPermission(user, perm)
+  );
+};
 
 /**
  * 1. Public Auth Routes (লগইন করা ইউজার এই রাউটগুলোতে গেলে ড্যাশবোর্ডে রিডাইরেক্ট হবে)
@@ -109,7 +139,18 @@ export const isProtectedRoute = (pathname: string): boolean =>
  * disabled, USER-role accounts land on their profile instead of a blocked
  * `/user/*` route (prevents redirect loops in Private CRM mode).
  */
-export const getDefaultDashboard = (role: IUserRole): string => {
+export const getDefaultDashboard = (
+  role: IUserRole,
+  user?: Pick<IAuthUser, "role" | "permissions"> | null
+): string => {
+  if (
+    user?.permissions &&
+    !hasDashboardManagementPermission(user) &&
+    hasPermission(user, "pos.checkout")
+  ) {
+    return POS_ROUTE;
+  }
+
   switch (role) {
     case IUserRole.SUPER_ADMIN:
     case IUserRole.ADMIN:
@@ -200,6 +241,9 @@ export const normalizeAuthUser = (payload: IJwtPayload): IAuthUser | null => {
     avatar: payload.avatar,
     branchId: payload.branchId ?? null,
     mustChangePassword: payload.mustChangePassword === true,
+    permissions: Array.isArray(payload.permissions)
+      ? payload.permissions
+      : undefined,
   };
 };
 
@@ -210,9 +254,10 @@ export const normalizeAuthUser = (payload: IJwtPayload): IAuthUser | null => {
  */
 export const getSafeRedirectPath = (
   callbackUrl: string | null | undefined,
-  role: IUserRole
+  role: IUserRole,
+  user?: Pick<IAuthUser, "role" | "permissions"> | null
 ): string => {
-  const fallback = getDefaultDashboard(role);
+  const fallback = getDefaultDashboard(role, user);
   if (!callbackUrl) return fallback;
   if (!callbackUrl.startsWith("/") || callbackUrl.startsWith("//") || callbackUrl.includes("\\")) {
     return fallback;

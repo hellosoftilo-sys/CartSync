@@ -87,3 +87,12 @@ export const updateUserStatusAction = async (
   });
   return parseApiResponse<IUser>(res);
 };
+
+export const resendInviteAction = async (
+  userId: string
+): Promise<IApiResponse<IUser>> => {
+  const res = await serverFetch.post(
+    `/users/${encodeURIComponent(userId)}/resend-invite`
+  );
+  return parseApiResponse<IUser>(res);
+};

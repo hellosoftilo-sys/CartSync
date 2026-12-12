@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { siteConfig } from "../../config/site.config";
 import {
   SIGNIN_ROUTE,
+  getDefaultDashboard,
   normalizeAuthUser,
 } from "../../lib/auth-utils";
 import { extractAuthTokens, requestTokenRefresh } from "../../lib/backendAuth";
@@ -91,6 +92,23 @@ export const signInAction = async (
       success: false,
       message: "Unable to resolve user profile from session token.",
     };
+  }
+
+  try {
+    const permRes = await serverFetch.get("/permissions/me", {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    });
+    const permParsed = await parseApiResponse<{
+      effectivePermissions?: string[];
+    }>(permRes);
+    if (
+      permParsed.success &&
+      Array.isArray(permParsed.data?.effectivePermissions)
+    ) {
+      user.permissions = permParsed.data.effectivePermissions;
+    }
+  } catch {
+    // Non-blocking: layouts still hydrate permissions via getMyPermissions()
   }
 
   return {
@@ -182,6 +200,76 @@ export const resetPasswordAction = async (
     body: JSON.stringify(payload),
   });
   return parseApiResponse(res);
+};
+
+export interface IAcceptInvitePayload {
+  token: string;
+  name: string;
+  password: string;
+}
+
+export const acceptInviteAction = async (
+  payload: IAcceptInvitePayload
+): Promise<IApiResponse<{ user?: IAuthUser; redirectTo: string }>> => {
+  const res = await serverFetch.post("/auth/accept-invite", {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const parsed = await parseApiResponse<{ user?: IAuthUser }>(res);
+  if (!parsed.success) {
+    return { success: false, message: parsed.message };
+  }
+
+  const tokens = await extractAuthTokens(res);
+  if (!tokens) {
+    return {
+      success: true,
+      message: parsed.message || "Invitation accepted successfully.",
+      data: { redirectTo: "/login" },
+    };
+  }
+
+  await setAuthTokens(tokens);
+
+  const verified = await verifyAccessToken(tokens.accessToken);
+  const user = verified.success
+    ? normalizeAuthUser(verified.payload)
+    : parsed.data?.user ?? null;
+
+  if (!user) {
+    return {
+      success: true,
+      message: parsed.message || "Invitation accepted successfully.",
+      data: { redirectTo: "/login" },
+    };
+  }
+
+  try {
+    const permRes = await serverFetch.get("/permissions/me", {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    });
+    const permParsed = await parseApiResponse<{
+      effectivePermissions?: string[];
+    }>(permRes);
+    if (
+      permParsed.success &&
+      Array.isArray(permParsed.data?.effectivePermissions)
+    ) {
+      user.permissions = permParsed.data.effectivePermissions;
+    }
+  } catch {
+    // Non-blocking: layouts hydrate permissions via getMyPermissions()
+  }
+
+  return {
+    success: true,
+    message: parsed.message || "Invitation accepted successfully.",
+    data: {
+      user,
+      redirectTo: getDefaultDashboard(user.role, user),
+    },
+  };
 };
 
 export const logoutAction = async (): Promise<never> => {

@@ -112,14 +112,14 @@ export const subscribeDevicePush = async (
 };
 
 export const getMailConfig = async (): Promise<IApiResponse<IMailConfig>> => {
-  const res = await serverFetch.get("/notifications/mail-config");
+  const res = await serverFetch.get("/admin/notifications/mail-config");
   return parseApiResponse<IMailConfig>(res);
 };
 
 export const updateMailConfig = async (
   payload: IUpdateMailConfigPayload
 ): Promise<IApiResponse<IMailConfig>> => {
-  const res = await serverFetch.put("/notifications/mail-config", {
+  const res = await serverFetch.put("/admin/notifications/mail-config", {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -129,7 +129,7 @@ export const updateMailConfig = async (
 export const sendTestEmail = async (
   toEmail: string
 ): Promise<IApiResponse<null>> => {
-  const res = await serverFetch.post("/notifications/mail-config/test", {
+  const res = await serverFetch.post("/admin/notifications/mail-config/test", {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ toEmail }),
   });
@@ -139,7 +139,7 @@ export const sendTestEmail = async (
 export const getEmailTemplates = async (): Promise<
   IApiResponse<IEmailTemplate[]>
 > => {
-  const res = await serverFetch.get("/notifications/email-templates");
+  const res = await serverFetch.get("/admin/notifications/templates");
   return parseApiResponse<IEmailTemplate[]>(res);
 };
 
@@ -148,7 +148,7 @@ export const updateEmailTemplate = async (
   payload: IUpdateEmailTemplatePayload
 ): Promise<IApiResponse<IEmailTemplate>> => {
   const res = await serverFetch.patch(
-    `/notifications/email-templates/${encodeURIComponent(id)}`,
+    `/admin/notifications/templates/${encodeURIComponent(id)}`,
     {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

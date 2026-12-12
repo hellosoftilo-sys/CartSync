@@ -1,12 +1,19 @@
 import React from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { OverviewStats } from "../../../../components/module/core/dashboard/OverviewStats";
 import { siteConfig } from "../../../../config/site.config";
+import {
+  POS_ROUTE,
+  hasDashboardManagementPermission,
+  hasPermission,
+} from "../../../../lib/auth-utils";
 import { getSessionUser } from "../../../../services/core/auth.service";
 import {
   getDashboardStats,
   type IDashboardStat,
 } from "../../../../services/core/dashboard.service";
+import { getMyPermissions } from "../../../../services/core/rbac.service";
 
 const FALLBACK_USER_STATS: IDashboardStat[] = [
   {
@@ -27,10 +34,27 @@ const FALLBACK_USER_STATS: IDashboardStat[] = [
 ];
 
 export default async function UserDashboardPage() {
-  const [user, statsRes] = await Promise.all([
+  const [user, permissionsRes, statsRes] = await Promise.all([
     getSessionUser(),
+    getMyPermissions(),
     getDashboardStats("user"),
   ]);
+
+  if (user) {
+    const userWithPerms = {
+      ...user,
+      permissions:
+        permissionsRes.success && permissionsRes.data
+          ? permissionsRes.data.effectivePermissions ?? []
+          : user.permissions,
+    };
+    if (
+      !hasDashboardManagementPermission(userWithPerms) &&
+      hasPermission(userWithPerms, "pos.checkout")
+    ) {
+      redirect(POS_ROUTE);
+    }
+  }
 
   const stats =
     statsRes.success && Array.isArray(statsRes.data) && statsRes.data.length > 0

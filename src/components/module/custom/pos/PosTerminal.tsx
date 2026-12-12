@@ -17,6 +17,7 @@ import {
   CreditCard,
   LayoutGrid,
   List,
+  Lock,
   Minus,
   MonitorSmartphone,
   Package,
@@ -63,6 +64,7 @@ import {
   PettyCashExpenseModal,
 } from "../cash-register/CashShiftModals";
 import { ShiftZReportPrint } from "../../../print/ShiftZReportPrint";
+import { usePermission } from "../../../shared/PermissionProvider";
 
 export interface PosTerminalProps {
   initialProducts: IProduct[];
@@ -190,6 +192,15 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     branches,
     selectedBranch,
   } = useBranch();
+  const { hasPermission } = usePermission();
+  const canApplyDiscount = hasPermission("pos.apply_discount");
+  const canAccessDashboard =
+    hasPermission("analytics.view") ||
+    hasPermission("analytics.view_profit") ||
+    hasPermission("products.manage") ||
+    hasPermission("branches.manage") ||
+    hasPermission("users.manage") ||
+    hasPermission("settings.manage");
 
   const activeBranchId = useMemo(() => {
     if (selectedBranchId !== "ALL") return selectedBranchId;
@@ -817,13 +828,15 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       {/* Compact Top POS Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-3">
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Back to Dashboard</span>
-          </Link>
+          {canAccessDashboard && (
+            <Link
+              href="/admin/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Back to Dashboard</span>
+            </Link>
+          )}
 
           <div className="flex items-center gap-2">
             <span
@@ -1405,14 +1418,23 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div
+                        className="flex items-center gap-1.5"
+                        title={
+                          canApplyDiscount
+                            ? undefined
+                            : "Requires discount permission"
+                        }
+                      >
                         <span className="text-[10px] text-slate-400">Disc:</span>
                         <input
                           type="number"
                           min={0}
                           step="0.01"
+                          disabled={!canApplyDiscount}
                           value={item.discount || ""}
                           onChange={(e) => {
+                            if (!canApplyDiscount) return;
                             const val = Math.max(0, Number(e.target.value) || 0);
                             setCart((prev) =>
                               prev.map((c) =>
@@ -1423,7 +1445,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                             );
                           }}
                           placeholder="0"
-                          className="w-14 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right text-xs dark:border-slate-700 dark:bg-slate-900"
+                          className="w-14 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right text-xs disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800"
                         />
                       </div>
 
@@ -1445,14 +1467,30 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           {/* Totals & Actions Footer */}
           <div className="border-t border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-500">Cart Discount</span>
-              <div className="flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <span>Cart Discount</span>
+                {!canApplyDiscount && (
+                  <span
+                    title="Requires discount permission"
+                    className="inline-flex items-center text-slate-400"
+                  >
+                    <Lock className="h-3 w-3" aria-hidden="true" />
+                  </span>
+                )}
+              </span>
+              <div
+                className="flex items-center gap-1"
+                title={
+                  canApplyDiscount ? undefined : "Requires discount permission"
+                }
+              >
                 <select
+                  disabled={!canApplyDiscount}
                   value={discountType}
                   onChange={(e) =>
                     setDiscountType(e.target.value as "FLAT" | "PERCENT")
                   }
-                  className="rounded border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  className="rounded border border-slate-200 bg-white px-2 py-1 text-xs disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800"
                 >
                   <option value="FLAT">৳ Flat</option>
                   <option value="PERCENT">% Pct</option>
@@ -1461,10 +1499,14 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                   type="number"
                   min={0}
                   step="0.01"
+                  disabled={!canApplyDiscount}
                   value={discountValue}
-                  onChange={(e) => setDiscountValue(e.target.value)}
+                  onChange={(e) => {
+                    if (!canApplyDiscount) return;
+                    setDiscountValue(e.target.value);
+                  }}
                   placeholder="0"
-                  className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs dark:border-slate-700 dark:bg-slate-900"
+                  className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800"
                 />
               </div>
             </div>

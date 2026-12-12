@@ -7,7 +7,7 @@ export interface INavItems {
     badge?: string | number
     description?: string;
     role: IUserRole[]
-    permission?: string;
+    permission?: string | string[];
     matchPaths?: string[];
 }
 

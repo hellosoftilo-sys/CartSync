@@ -22,6 +22,7 @@ import {
   type IAnalyticsOverview,
 } from "../../../../services/commerce/analytics.service";
 import type { OrderStatus } from "../../../../services/commerce/order.service";
+import { usePermission } from "../../../shared/PermissionProvider";
 import { SalesTrendChart } from "./SalesTrendChart";
 
 export interface StoreOverviewDashboardProps {
@@ -79,6 +80,8 @@ export function StoreOverviewDashboard({
   initialError = null,
 }: StoreOverviewDashboardProps) {
   const { selectedBranchId, selectedBranch } = useBranch();
+  const { hasPermission } = usePermission();
+  const canViewProfit = hasPermission("analytics.view_profit");
   const [range, setRange] = useState<AnalyticsRange>("7d");
   const [data, setData] = useState<IAnalyticsOverview>(
     initialData ?? EMPTY_OVERVIEW
@@ -211,8 +214,12 @@ export function StoreOverviewDashboard({
         </div>
       )}
 
-      {/* 2. 4 Primary Business KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 2. Primary Business KPI Cards */}
+      <div
+        className={`grid gap-4 sm:grid-cols-2 ${
+          canViewProfit ? "xl:grid-cols-4" : "xl:grid-cols-3"
+        }`}
+      >
         {/* Card 1: Total Revenue */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
@@ -237,27 +244,29 @@ export function StoreOverviewDashboard({
         </div>
 
         {/* Card 2: Estimated Profit */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              Estimated Profit
+        {canViewProfit && (
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                Estimated Profit
+              </p>
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <TrendingUp className="h-4 w-4" aria-hidden="true" />
+              </span>
+            </div>
+            <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              {formatBdt(kpis.grossProfit)}
             </p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <TrendingUp className="h-4 w-4" aria-hidden="true" />
-            </span>
+            <div className="mt-3 flex items-center justify-between text-xs">
+              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                Margin: {profitMarginPct}%
+              </span>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                {kpis.totalOrdersCount} orders
+              </span>
+            </div>
           </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            {formatBdt(kpis.grossProfit)}
-          </p>
-          <div className="mt-3 flex items-center justify-between text-xs">
-            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              Margin: {profitMarginPct}%
-            </span>
-            <span className="text-[11px] text-slate-400 dark:text-slate-500">
-              {kpis.totalOrdersCount} orders
-            </span>
-          </div>
-        </div>
+        )}
 
         {/* Card 3: Online Orders Queue (Clickable) */}
         <Link

@@ -60,10 +60,15 @@ export function PermissionProvider({
   const hasPermission = useCallback(
     (key: string): boolean => {
       if (isSuperAdmin) return true;
-      if (effectivePermissions.includes("*")) return true;
-      return effectivePermissions.includes(key);
+      if (effectivePermissions.includes("*") || user.permissions?.includes("*")) {
+        return true;
+      }
+      return (
+        effectivePermissions.includes(key) ||
+        Boolean(user.permissions?.includes(key))
+      );
     },
-    [isSuperAdmin, effectivePermissions]
+    [isSuperAdmin, effectivePermissions, user.permissions]
   );
 
   const value = useMemo<IPermissionContextValue>(

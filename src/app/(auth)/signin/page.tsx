@@ -71,7 +71,7 @@ function SignInForm() {
 
       const destination = mustForcePasswordChange(user)
         ? CHANGE_PASSWORD_ROUTE
-        : getSafeRedirectPath(callbackUrl, user.role);
+        : getSafeRedirectPath(callbackUrl, user.role, user);
 
       router.replace(destination);
       router.refresh();

@@ -26,6 +26,7 @@ import {
   type ICreateProductVariantDto,
   type IProduct,
 } from "../../../../services/commerce/catalog.service";
+import { usePermission } from "../../../shared/PermissionProvider";
 import { BarcodeStickerModal } from "./BarcodeStickerModal";
 import { HangTagSheetModal } from "./HangTagSheetModal";
 
@@ -103,6 +104,8 @@ export function ProductForm({
   initialBrands,
 }: ProductFormProps) {
   const router = useRouter();
+  const { hasPermission } = usePermission();
+  const canViewCost = hasPermission("products.view_cost");
   const isEditing = Boolean(initialProduct);
 
   const [categories, setCategories] = useState<ICategory[]>(initialCategories);
@@ -518,22 +521,28 @@ export function ProductForm({
 
             {/* Unified BDT Pricing */}
             <div className="sm:col-span-2">
-              <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-800/40">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Cost Price (৳) *
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="1"
-                    required
-                    value={costPrice}
-                    onChange={(e) => setCostPrice(e.target.value)}
-                    placeholder="550"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
+              <div
+                className={`grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40 ${
+                  canViewCost ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                }`}
+              >
+                {canViewCost && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Cost Price (৳) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      required
+                      value={costPrice}
+                      onChange={(e) => setCostPrice(e.target.value)}
+                      placeholder="550"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Selling Price (৳) *

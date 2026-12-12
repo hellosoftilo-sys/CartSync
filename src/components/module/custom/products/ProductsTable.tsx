@@ -21,6 +21,7 @@ import {
 import type { IInventoryItem } from "../../../../services/commerce/inventory.service";
 import { ConfirmModal } from "../../../common/feedback/ConfirmModal";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
+import { usePermission } from "../../../shared/PermissionProvider";
 import { HangTagSheetModal, type HangTagItem } from "./HangTagSheetModal";
 
 export interface ProductsTableProps {
@@ -43,6 +44,9 @@ export function ProductsTable({
   initialInventory = [],
 }: ProductsTableProps) {
   const { selectedBranchId, selectedBranch } = useBranch();
+  const { hasPermission } = usePermission();
+  const canViewCost = hasPermission("products.view_cost");
+  const canManageProducts = hasPermission("products.manage");
   const [products, setProducts] = useState<IProduct[]>(initialProducts);
   const [search, setSearch] = useState("");
   const [onlineFilter, setOnlineFilter] = useState<"ALL" | "ONLINE" | "POS_ONLY">(
@@ -219,6 +223,45 @@ export function ProductsTable({
         );
       },
     },
+    ...(canViewCost
+      ? [
+          {
+            header: "Cost Price (৳)",
+            cell: (row: IProduct) => {
+              const primary = row.variants?.[0];
+              if (!primary || typeof primary.costPrice !== "number") {
+                return <span className="text-xs text-slate-400">—</span>;
+              }
+              const effectiveSelling =
+                typeof primary.discountPrice === "number" &&
+                primary.discountPrice > 0 &&
+                primary.discountPrice < primary.sellingPrice
+                  ? primary.discountPrice
+                  : primary.sellingPrice;
+              const marginPct =
+                effectiveSelling > 0
+                  ? Math.round(
+                      ((effectiveSelling - primary.costPrice) /
+                        effectiveSelling) *
+                        100
+                    )
+                  : 0;
+              return (
+                <div className="flex flex-col gap-0.5 text-sm">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {formatBdt(primary.costPrice)}
+                  </span>
+                  {effectiveSelling > 0 && (
+                    <span className="inline-flex w-fit rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      Margin: {marginPct}%
+                    </span>
+                  )}
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
     {
       header: selectedBranch
         ? `Size Stock (${selectedBranch.code})`
@@ -288,21 +331,25 @@ export function ProductsTable({
               <span className="hidden xl:inline">Print Tags</span>
             </button>
           )}
-          <Link
-            href={`/dashboard/products/${row.id}/edit`}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            title="Edit garment"
-          >
-            <Pencil className="h-4 w-4" />
-          </Link>
-          <button
-            type="button"
-            onClick={() => setDeleteTarget(row)}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-            title="Delete garment"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          {canManageProducts && (
+            <>
+              <Link
+                href={`/dashboard/products/${row.id}/edit`}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                title="Edit garment"
+              >
+                <Pencil className="h-4 w-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(row)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                title="Delete garment"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </>
+          )}
         </div>
       ),
     },
@@ -321,13 +368,15 @@ export function ProductsTable({
           </p>
         </div>
 
-        <Link
-          href="/dashboard/products/new"
-          className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          Add Garment
-        </Link>
+        {canManageProducts && (
+          <Link
+            href="/dashboard/products/new"
+            className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            Add Garment
+          </Link>
+        )}
       </div>
 
       <DataTable

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
-import { Ban, CheckCircle2, ShieldCheck, UserPlus } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Ban, CheckCircle2, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import { formatDateTime, getInitials } from "../../../../lib/formatters";
 import {
   getUsersList,
+  resendInviteAction,
   updateUserRoleAction,
   updateUserStatusAction,
 } from "../../../../services/core/user.service";
@@ -29,6 +30,8 @@ type PendingAction =
 const STATUS_BADGE: Record<IUserStatus, string> = {
   [IUserStatus.ACTIVE]:
     "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/50 dark:text-emerald-300",
+  [IUserStatus.PENDING]:
+    "bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-950/50 dark:text-amber-300",
   [IUserStatus.INACTIVE]:
     "bg-slate-100 text-slate-700 ring-slate-600/20 dark:bg-slate-800 dark:text-slate-300",
   [IUserStatus.BLOCKED]:
@@ -45,6 +48,7 @@ const ROLE_FILTER_OPTIONS: ISelectOption[] = [
 const STATUS_FILTER_OPTIONS: ISelectOption[] = [
   { label: "All Statuses", value: "" },
   { label: "Active", value: IUserStatus.ACTIVE },
+  { label: "Pending", value: IUserStatus.PENDING },
   { label: "Inactive", value: IUserStatus.INACTIVE },
   { label: "Blocked", value: IUserStatus.BLOCKED },
 ];
@@ -72,6 +76,13 @@ export function UserManagementTable({
   const [accessUser, setAccessUser] = useState<IUser | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [resendingUserId, setResendingUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), 4000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
 
   const fetchUsers = useCallback(
     async (overrides?: {
@@ -141,6 +152,32 @@ export function UserManagementTable({
     }
   };
 
+  const handleResendInvite = async (user: IUser) => {
+    setResendingUserId(user.id);
+    setFeedback(null);
+    try {
+      const res = await resendInviteAction(user.id);
+      if (!res.success) {
+        setFeedback({
+          type: "error",
+          text: res.message || `Failed to resend invite to ${user.email}.`,
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: res.message || `Invitation resent to ${user.email}.`,
+      });
+    } catch {
+      setFeedback({
+        type: "error",
+        text: `Unable to resend invite to ${user.email}.`,
+      });
+    } finally {
+      setResendingUserId(null);
+    }
+  };
+
   const roleAssignOptions = useMemo<ISelectOption[]>(
     () => [
       { label: "User", value: IUserRole.USER },
@@ -182,6 +219,23 @@ export function UserManagementTable({
     {
       header: "Role",
       cell: (row) => {
+        if (row.status === IUserStatus.PENDING) {
+          const isResending = resendingUserId === row.id;
+          return (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isResending}
+                onClick={() => handleResendInvite(row)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100/70 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/70"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                {isResending ? "Sending..." : "Resend Invite"}
+              </button>
+            </div>
+          );
+        }
+
         const isSelf = row.id === currentUserId;
         const isProtectedSuperAdmin =
           row.role === IUserRole.SUPER_ADMIN &&
@@ -234,6 +288,23 @@ export function UserManagementTable({
       headerClassName: "text-right",
       className: "text-right",
       cell: (row) => {
+        if (row.status === IUserStatus.PENDING) {
+          const isResending = resendingUserId === row.id;
+          return (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isResending}
+                onClick={() => handleResendInvite(row)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100/70 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/70"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                {isResending ? "Sending..." : "Resend Invite"}
+              </button>
+            </div>
+          );
+        }
+
         const isSelf = row.id === currentUserId;
         const isProtectedSuperAdmin =
           row.role === IUserRole.SUPER_ADMIN &&

@@ -13,6 +13,7 @@ export enum IUserRole {
  */
 export enum IUserStatus {
   ACTIVE = "ACTIVE",
+  PENDING = "PENDING",
   INACTIVE = "INACTIVE",
   BLOCKED = "BLOCKED",
 }
@@ -52,6 +53,7 @@ export interface IAuthUser {
   avatar?: string;
   branchId?: string | null;
   mustChangePassword?: boolean;
+  permissions?: string[];
 }
 
 /**
@@ -69,6 +71,7 @@ export interface IJwtPayload {
   avatar?: string;
   branchId?: string | null;
   mustChangePassword?: boolean;
+  permissions?: string[];
   iat?: number;
   exp?: number;
 }
