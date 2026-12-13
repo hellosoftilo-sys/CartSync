@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,11 +8,20 @@ import {
   Barcode,
   ImagePlus,
   Plus,
+  Settings,
   Sparkles,
   Tag,
   Trash2,
   X,
 } from "lucide-react";
+import {
+  DEFAULT_AI_STUDIO_SETTINGS,
+  fileToResizedDataUrl,
+  hasConfiguredAiKey,
+  loadAiStudioSettings,
+  type AiStudioSettings,
+} from "../../../../lib/ai-studio-settings";
+import { AiStudioEnhanceModal } from "./AiStudioEnhanceModal";
 import {
   addProductVariantAction,
   createBrandAction,
@@ -189,23 +198,63 @@ export function ProductForm({
   );
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
 
+  // AI Studio Enhance state
+  const [aiSettings, setAiSettings] = useState<AiStudioSettings>(
+    DEFAULT_AI_STUDIO_SETTINGS
+  );
+  const [rawPhotoDataUrl, setRawPhotoDataUrl] = useState<string | null>(null);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [showMissingKeyPrompt, setShowMissingKeyPrompt] = useState(false);
+
+  useEffect(() => {
+    const syncSettings = () => setAiSettings(loadAiStudioSettings());
+    syncSettings();
+    window.addEventListener("focus", syncSettings);
+    window.addEventListener("storage", syncSettings);
+    return () => {
+      window.removeEventListener("focus", syncSettings);
+      window.removeEventListener("storage", syncSettings);
+    };
+  }, []);
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploading(true);
     setError(null);
+    setShowMissingKeyPrompt(false);
     try {
+      const localPreview = await fileToResizedDataUrl(file, 1024).catch(
+        () => null
+      );
+      if (localPreview) {
+        setRawPhotoDataUrl(localPreview);
+      }
+
       const formData = new FormData();
       formData.append("file", file);
       const res = await uploadMediaAction(formData);
       if (res.success && res.data?.url) {
         setThumbnailUrl(res.data.url);
+      } else if (localPreview) {
+        setThumbnailUrl(localPreview);
       } else {
         setError(res.message || "Image upload failed.");
       }
     } finally {
       setIsUploading(false);
     }
+  };
+
+  const handleOpenAiStudio = () => {
+    const latest = loadAiStudioSettings();
+    setAiSettings(latest);
+    if (!hasConfiguredAiKey(latest)) {
+      setShowMissingKeyPrompt(true);
+      return;
+    }
+    setShowMissingKeyPrompt(false);
+    setAiModalOpen(true);
   };
 
   const handleQuickAddSubmit = async (e: React.FormEvent) => {
@@ -597,7 +646,10 @@ export function ProductForm({
                   <input
                     type="text"
                     value={thumbnailUrl}
-                    onChange={(e) => setThumbnailUrl(e.target.value)}
+                    onChange={(e) => {
+                      setThumbnailUrl(e.target.value);
+                      setRawPhotoDataUrl(null);
+                    }}
                     placeholder="https://... or upload garment photo"
                     className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                   />
@@ -612,8 +664,35 @@ export function ProductForm({
                       className="hidden"
                     />
                   </label>
+                  {(thumbnailUrl.trim() || rawPhotoDataUrl) && (
+                    <button
+                      type="button"
+                      onClick={handleOpenAiStudio}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+                    >
+                      ✨ AI Studio Enhance
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {(thumbnailUrl.trim() || rawPhotoDataUrl) &&
+                (!hasConfiguredAiKey(aiSettings) || showMissingKeyPrompt) && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+                    <span>
+                      No AI Studio API key configured yet. Add your Google
+                      Gemini or OpenAI key to enhance photos and auto-watermark
+                      your Store Logo.
+                    </span>
+                    <Link
+                      href="/admin/settings#ai-studio"
+                      className="inline-flex items-center gap-1 font-semibold text-amber-900 underline hover:opacity-80 dark:text-amber-100"
+                    >
+                      <Settings className="h-3.5 w-3.5" />
+                      Configure in Settings
+                    </Link>
+                  </div>
+                )}
             </div>
 
             <div className="sm:col-span-2">
@@ -917,6 +996,21 @@ export function ProductForm({
           price: effectiveUnitPrice,
         }))}
       />
+
+      {aiModalOpen && (
+        <AiStudioEnhanceModal
+          isOpen={aiModalOpen}
+          onClose={() => setAiModalOpen(false)}
+          rawImageUrl={rawPhotoDataUrl || thumbnailUrl}
+          productName={name}
+          color={color}
+          settings={aiSettings}
+          onApply={(appliedUrl) => {
+            setThumbnailUrl(appliedUrl);
+            setRawPhotoDataUrl(null);
+          }}
+        />
+      )}
     </div>
   );
 }

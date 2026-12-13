@@ -1,6 +1,7 @@
 import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AdminTabsLayout } from "../../../../components/shared/AdminTabsLayout";
+import { AiStudioSettingsCard } from "../../../../components/module/custom/settings/AiStudioSettingsCard";
 import { SalesChannelsCard } from "../../../../components/module/custom/settings/SalesChannelsCard";
 import { siteConfig } from "../../../../config/site.config";
 import { SIGNIN_ROUTE } from "../../../../lib/auth-utils";
@@ -145,6 +146,8 @@ export default async function AdminSettingsPage() {
         >
           <SalesChannelsSection />
         </Suspense>
+
+        <AiStudioSettingsCard />
       </div>
     </AdminTabsLayout>
   );
