@@ -143,11 +143,13 @@ export function NotificationBell() {
       void fetchNotifications();
     };
     window.addEventListener("focus", handleFocus);
+    window.addEventListener("notifications-refresh", handleFocus);
 
     return () => {
       active = false;
       clearInterval(interval);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("notifications-refresh", handleFocus);
     };
   }, [fetchNotifications]);
 

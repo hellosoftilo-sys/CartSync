@@ -61,7 +61,7 @@ export const authRoutes: string[] = [
  */
 export const commonProtectedRoutes: RouteConfig = {
   exact: [MY_PROFILE_ROUTE, "/settings", CHANGE_PASSWORD_ROUTE],
-  patterns: [/^\/dashboard(\/.*)?$/, /^\/pos(\/.*)?$/],
+  patterns: [/^\/dashboard(\/.*)?$/, /^\/pos(\/.*)?$/, /^\/inventory(\/.*)?$/],
 };
 
 /**

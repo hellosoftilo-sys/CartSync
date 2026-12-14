@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  AlertTriangle,
   Box,
   ChevronDown,
   CircleDot,
@@ -45,6 +46,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   ShieldCheck,
   Settings,
   Activity,
+  AlertTriangle,
   Box,
   HardDrive,
   Mail,

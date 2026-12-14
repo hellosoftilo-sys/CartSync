@@ -37,6 +37,7 @@ const ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/dashboard/products/new", title: "New Product" },
   { prefix: "/dashboard/products", title: "Products & Catalog" },
   { prefix: "/dashboard/inventory", title: "Inventory & Transfers" },
+  { prefix: "/inventory/dead-stock", title: "Dead Stock Alerts" },
   { prefix: "/dashboard/branches", title: "Branches & Warehouses" },
   { prefix: "/my-profile", title: "My Profile" },
   { prefix: "/change-password", title: "Change Password" },

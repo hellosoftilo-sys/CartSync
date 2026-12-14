@@ -98,6 +98,14 @@ export const commerceNavItems: INavSection[] = [
         matchPaths: ["/dashboard/inventory"],
       },
       {
+        title: "Dead Stock Alerts",
+        href: "/inventory/dead-stock",
+        icon: "AlertTriangle",
+        role: ALL_ROLES,
+        permission: "inventory.view",
+        matchPaths: ["/inventory/dead-stock"],
+      },
+      {
         title: "Branches & Warehouses",
         href: "/dashboard/branches",
         icon: "Store",

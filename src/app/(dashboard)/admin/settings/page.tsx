@@ -2,11 +2,13 @@ import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AdminTabsLayout } from "../../../../components/shared/AdminTabsLayout";
 import { AiStudioSettingsCard } from "../../../../components/module/custom/settings/AiStudioSettingsCard";
+import { DeadStockSettingsCard } from "../../../../components/module/custom/settings/DeadStockSettingsCard";
 import { SalesChannelsCard } from "../../../../components/module/custom/settings/SalesChannelsCard";
 import { siteConfig } from "../../../../config/site.config";
 import { SIGNIN_ROUTE } from "../../../../lib/auth-utils";
 import { getSessionUser } from "../../../../services/core/auth.service";
 import { getChannelConfigAction } from "../../../../services/custom/channel.service";
+import { getStoreSettingsAction } from "../../../../services/custom/settings.service";
 
 async function SalesChannelsSection() {
   const res = await getChannelConfigAction();
@@ -18,6 +20,21 @@ async function SalesChannelsSection() {
   return (
     <SalesChannelsCard
       initialConfig={initialConfig}
+      loadError={!res.success ? res.message : null}
+    />
+  );
+}
+
+async function DeadStockSettingsSection() {
+  const res = await getStoreSettingsAction();
+  const initialSettings = res.data ?? {
+    deadStockAlertDays: 60 as const,
+    deadStockAlertEnabled: true,
+  };
+
+  return (
+    <DeadStockSettingsCard
+      initialSettings={initialSettings}
       loadError={!res.success ? res.message : null}
     />
   );
@@ -145,6 +162,14 @@ export default async function AdminSettingsPage() {
           }
         >
           <SalesChannelsSection />
+        </Suspense>
+
+        <Suspense
+          fallback={
+            <div className="h-56 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+          }
+        >
+          <DeadStockSettingsSection />
         </Suspense>
 
         <AiStudioSettingsCard />
