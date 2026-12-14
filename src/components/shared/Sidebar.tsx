@@ -93,6 +93,20 @@ function subscribeSections(callback: () => void): () => void {
   };
 }
 
+const CRITICAL_PREFETCH_ROUTES = new Set([
+  "/pos",
+  "/inventory",
+  "/dashboard/inventory",
+  "/orders",
+  "/dashboard/orders",
+  "/inventory/dead-stock",
+  "/dashboard/products",
+]);
+
+function isCriticalPrefetchRoute(href: string): boolean {
+  return CRITICAL_PREFETCH_ROUTES.has(href);
+}
+
 export interface SidebarProps {
   user: IAuthUser;
   isOpen: boolean;
@@ -224,6 +238,7 @@ export function Sidebar({ user, isOpen, onClose }: SidebarProps) {
                       <li key={item.href}>
                         <Link
                           href={item.href}
+                          prefetch={isCriticalPrefetchRoute(item.href) ? true : undefined}
                           onClick={onClose}
                           aria-current={active ? "page" : undefined}
                           className={`group flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${

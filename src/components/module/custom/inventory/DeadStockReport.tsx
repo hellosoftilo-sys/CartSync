@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -11,7 +12,6 @@ import {
   Clock,
   Layers,
   Loader2,
-  Package,
   PackageCheck,
   Search,
   Settings,
@@ -31,8 +31,22 @@ import {
   type IDeadStockItem,
   type IDeadStockResponse,
 } from "../../../../services/commerce/dead-stock.service";
+import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  fetchWithCache,
+  getCachedData,
+  invalidateCache,
+  isCacheStale,
+  seedCacheIfStale,
+} from "../../../../lib/client-cache";
+import { ProductThumbnail } from "../../../common/ProductThumbnail";
 import { usePermission } from "../../../shared/PermissionProvider";
-import { QuickDiscountModal } from "./QuickDiscountModal";
+
+const QuickDiscountModal = dynamic(
+  () => import("./QuickDiscountModal").then((m) => m.QuickDiscountModal),
+  { ssr: false }
+);
 
 const WINDOW_OPTIONS: Array<{ value: DeadStockDays; label: string }> = [
   { value: 30, label: "1 Month (30d)" },
@@ -80,7 +94,34 @@ export function DeadStockReport({
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [page, setPage] = useState<number>(initialData.meta.page || 1);
 
-  const [data, setData] = useState<IDeadStockResponse>(initialData);
+  const cachedCategories = useMemo(() => {
+    const cached = getCachedData<ICategory[]>(CACHE_KEYS.categories);
+    if (cached && cached.length > 0) return cached;
+    return categories;
+  }, [categories]);
+
+  const initialCacheKey = CACHE_KEYS.deadStock(
+    `${initialDays}:VARIANT:ALL:ALL::1`
+  );
+  const [data, setData] = useState<IDeadStockResponse>(() => {
+    const cached = getCachedData<IDeadStockResponse>(initialCacheKey);
+    return cached ?? initialData;
+  });
+
+  useEffect(() => {
+    if (categories.length > 0) {
+      seedCacheIfStale(
+        CACHE_KEYS.categories,
+        categories,
+        DEFAULT_STALE_TIMES.master
+      );
+    }
+    seedCacheIfStale(
+      initialCacheKey,
+      initialData,
+      DEFAULT_STALE_TIMES.operational
+    );
+  }, [categories, initialCacheKey, initialData]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(loadError);
 
@@ -121,35 +162,64 @@ export function DeadStockReport({
 
   // Fetch dead-stock data whenever filters or page change
   useEffect(() => {
+    const queryKey = CACHE_KEYS.deadStock(
+      `${days}:${scope}:${categoryId}:${branchId}:${debouncedSearch}:${page}`
+    );
+
     if (isFirstRender.current) {
       isFirstRender.current = false;
       return;
     }
 
     let cancelled = false;
+    const cached = getCachedData<IDeadStockResponse>(queryKey);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        setData(cached);
+        setFetchError(null);
+      });
+      if (!isCacheStale(queryKey, DEFAULT_STALE_TIMES.operational)) {
+        return () => {
+          cancelled = true;
+        };
+      }
+    }
+
     const fetchReport = async () => {
-      setIsLoading(true);
+      if (!cached) {
+        setIsLoading(true);
+      }
       setFetchError(null);
       try {
-        const res = await getDeadStockAction({
-          days,
-          scope,
-          categoryId,
-          branchId,
-          search: debouncedSearch,
-          page,
-          limit: 20,
-        });
+        const fresh = await fetchWithCache<IDeadStockResponse>(
+          queryKey,
+          async () => {
+            const res = await getDeadStockAction({
+              days,
+              scope,
+              categoryId,
+              branchId,
+              search: debouncedSearch,
+              page,
+              limit: 20,
+            });
+            if (res.success && res.data) return res.data;
+            throw new Error(res.message || "Failed to load dead-stock report.");
+          },
+          { staleTime: DEFAULT_STALE_TIMES.operational, force: true }
+        );
 
-        if (cancelled) return;
-        if (res.success && res.data) {
-          setData(res.data);
-        } else {
-          setFetchError(res.message || "Failed to load dead-stock report.");
+        if (!cancelled && fresh) {
+          setData(fresh);
         }
-      } catch {
-        if (!cancelled) {
-          setFetchError("Network error while loading dead-stock report.");
+      } catch (err) {
+        if (!cancelled && !cached) {
+          setFetchError(
+            err instanceof Error
+              ? err.message
+              : "Network error while loading dead-stock report."
+          );
         }
       } finally {
         if (!cancelled) {
@@ -192,20 +262,26 @@ export function DeadStockReport({
     }
   };
 
-  const handleDiscountSuccess = ({
-    variantId,
-    discountPrice,
-  }: {
-    variantId: string;
-    discountPrice: number | null;
-  }) => {
-    setData((prev) => ({
-      ...prev,
-      items: prev.items.map((row) =>
-        row.variantId === variantId ? { ...row, discountPrice } : row
-      ),
-    }));
-  };
+  const handleDiscountSuccess = useCallback(
+    ({
+      variantId,
+      discountPrice,
+    }: {
+      variantId: string;
+      discountPrice: number | null;
+    }) => {
+      setData((prev) => ({
+        ...prev,
+        items: prev.items.map((row) =>
+          row.variantId === variantId ? { ...row, discountPrice } : row
+        ),
+      }));
+      invalidateCache("dead-stock:");
+      invalidateCache(CACHE_KEYS.products);
+      invalidateCache("pos:products:");
+    },
+    []
+  );
 
   const formatLastSold = (iso: string | null) => {
     if (!iso) return null;
@@ -446,7 +522,7 @@ export function DeadStockReport({
               className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <option value="ALL">All Categories</option>
-              {categories.map((cat) => (
+              {cachedCategories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
                   {cat.name}
                 </option>
@@ -567,18 +643,13 @@ export function DeadStockReport({
                       {/* 1. Product & Variant */}
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-3">
-                          {item.thumbnailUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+                            <ProductThumbnail
                               src={item.thumbnailUrl}
                               alt={item.productName}
-                              className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+                              size={40}
                             />
-                          ) : (
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800">
-                              <Package className="h-4 w-4" />
-                            </div>
-                          )}
+                          </div>
 
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -735,14 +806,16 @@ export function DeadStockReport({
       </div>
 
       {/* Quick-Discount Modal */}
-      <QuickDiscountModal
-        key={discountItem?.variantId ?? "closed"}
-        item={discountItem}
-        isOpen={Boolean(discountItem)}
-        onClose={() => setDiscountItem(null)}
-        onSuccess={handleDiscountSuccess}
-        onNotify={showToast}
-      />
+      {discountItem && (
+        <QuickDiscountModal
+          key={discountItem.variantId ?? "closed"}
+          item={discountItem}
+          isOpen={true}
+          onClose={() => setDiscountItem(null)}
+          onSuccess={handleDiscountSuccess}
+          onNotify={showToast}
+        />
+      )}
     </div>
   );
 }

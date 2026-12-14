@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Banknote,
   CheckCircle2,
@@ -31,12 +32,26 @@ import {
   type CashShiftStatus,
   type ICashShift,
 } from "../../../../services/cash-shifts.service";
-import { ShiftZReportPrint } from "../../../print/ShiftZReportPrint";
-import {
-  CloseShiftModal,
-  OpenRegisterModal,
-  PettyCashExpenseModal,
-} from "./CashShiftModals";
+const ShiftZReportPrint = dynamic(
+  () =>
+    import("../../../print/ShiftZReportPrint").then((m) => m.ShiftZReportPrint),
+  { ssr: false }
+);
+
+const OpenRegisterModal = dynamic(
+  () => import("./CashShiftModals").then((m) => m.OpenRegisterModal),
+  { ssr: false }
+);
+
+const CloseShiftModal = dynamic(
+  () => import("./CashShiftModals").then((m) => m.CloseShiftModal),
+  { ssr: false }
+);
+
+const PettyCashExpenseModal = dynamic(
+  () => import("./CashShiftModals").then((m) => m.PettyCashExpenseModal),
+  { ssr: false }
+);
 
 export interface CashRegisterManagerProps {
   initialHistory?: ICashShift[];

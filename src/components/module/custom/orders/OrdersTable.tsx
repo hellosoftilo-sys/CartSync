@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowLeftRight, Printer, Store } from "lucide-react";
 import { useBranch } from "../../../../context/BranchContext";
+import { useCachedData } from "../../../../hooks/useCachedData";
+import { CACHE_KEYS, DEFAULT_STALE_TIMES } from "../../../../lib/client-cache";
 import { formatBdt } from "../../../../lib/formatters";
 import {
   getOrdersAction,
@@ -12,8 +15,20 @@ import {
   type OrderStatus,
 } from "../../../../services/commerce/order.service";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
-import { ExchangeReturnModal } from "../../../orders/ExchangeReturnModal";
-import { ThermalReceiptModal } from "../pos/ThermalReceiptModal";
+
+const ExchangeReturnModal = dynamic(
+  () =>
+    import("../../../orders/ExchangeReturnModal").then(
+      (m) => m.ExchangeReturnModal
+    ),
+  { ssr: false }
+);
+
+const ThermalReceiptModal = dynamic(
+  () =>
+    import("../pos/ThermalReceiptModal").then((m) => m.ThermalReceiptModal),
+  { ssr: false }
+);
 
 export interface OrdersTableProps {
   initialOrders: IOrder[];
@@ -32,7 +47,15 @@ const TRANSITION_STATUSES: OrderStatus[] = [
 
 export function OrdersTable({ initialOrders }: OrdersTableProps) {
   const { selectedBranchId, branches } = useBranch();
-  const [orders, setOrders] = useState<IOrder[]>(initialOrders);
+  const { data: orders, mutate: mutateOrders } = useCachedData<IOrder[]>({
+    cacheKey: CACHE_KEYS.orders,
+    initialData: initialOrders,
+    staleTime: DEFAULT_STALE_TIMES.operational,
+    fetcher: async () => {
+      const res = await getOrdersAction();
+      return res.success && Array.isArray(res.data) ? res.data : null;
+    },
+  });
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState<"ALL" | OrderChannel>(
     "ALL"
@@ -80,26 +103,31 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
     search,
   ]);
 
-  const handleStatusChange = async (
-    orderId: string,
-    nextStatus: OrderStatus
-  ) => {
-    setUpdatingOrderId(orderId);
-    try {
-      const res = await updateOrderStatusAction(orderId, {
-        status: nextStatus,
-      });
-      if (res.success) {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
-        );
+  const handleStatusChange = useCallback(
+    async (orderId: string, nextStatus: OrderStatus) => {
+      setUpdatingOrderId(orderId);
+      const previousOrders = orders;
+      mutateOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
+      );
+      try {
+        const res = await updateOrderStatusAction(orderId, {
+          status: nextStatus,
+        });
+        if (!res.success) {
+          mutateOrders(previousOrders);
+        }
+      } catch {
+        mutateOrders(previousOrders);
+      } finally {
+        setUpdatingOrderId(null);
       }
-    } finally {
-      setUpdatingOrderId(null);
-    }
-  };
+    },
+    [mutateOrders, orders]
+  );
 
-  const columns: IDataTableColumn<IOrder>[] = [
+  const columns: IDataTableColumn<IOrder>[] = useMemo(
+    () => [
     {
       header: "Invoice",
       cell: (row) => (
@@ -221,7 +249,9 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
         );
       },
     },
-  ];
+  ],
+  [handleStatusChange, updatingOrderId]
+  );
 
   return (
     <div className="space-y-6">
@@ -301,28 +331,32 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
         emptyDescription="POS counter checkouts and online storefront orders will appear here."
       />
 
-      <ThermalReceiptModal
-        order={receiptOrder}
-        onClose={() => setReceiptOrder(null)}
-      />
+      {receiptOrder && (
+        <ThermalReceiptModal
+          order={receiptOrder}
+          onClose={() => setReceiptOrder(null)}
+        />
+      )}
 
-      <ExchangeReturnModal
-        isOpen={Boolean(exchangeOrder)}
-        onClose={() => setExchangeOrder(null)}
-        initialOrder={exchangeOrder}
-        onExchangeSuccess={({ orderId, updatedOrder }) => {
-          if (updatedOrder) {
-            setOrders((prev) =>
-              prev.map((o) => (o.id === orderId ? updatedOrder : o))
-            );
-          }
-          void getOrdersAction().then((res) => {
-            if (res.success && Array.isArray(res.data)) {
-              setOrders(res.data);
+      {exchangeOrder && (
+        <ExchangeReturnModal
+          isOpen={Boolean(exchangeOrder)}
+          onClose={() => setExchangeOrder(null)}
+          initialOrder={exchangeOrder}
+          onExchangeSuccess={({ orderId, updatedOrder }) => {
+            if (updatedOrder) {
+              mutateOrders((prev) =>
+                prev.map((o) => (o.id === orderId ? updatedOrder : o))
+              );
             }
-          });
-        }}
-      />
+            void getOrdersAction().then((res) => {
+              if (res.success && Array.isArray(res.data)) {
+                mutateOrders(res.data);
+              }
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

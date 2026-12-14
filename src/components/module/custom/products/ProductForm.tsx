@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,7 +22,6 @@ import {
   loadAiStudioSettings,
   type AiStudioSettings,
 } from "../../../../lib/ai-studio-settings";
-import { AiStudioEnhanceModal } from "./AiStudioEnhanceModal";
 import {
   addProductVariantAction,
   createBrandAction,
@@ -35,9 +35,23 @@ import {
   type ICreateProductVariantDto,
   type IProduct,
 } from "../../../../services/commerce/catalog.service";
+import { CACHE_KEYS, invalidateCache } from "../../../../lib/client-cache";
 import { usePermission } from "../../../shared/PermissionProvider";
-import { BarcodeStickerModal } from "./BarcodeStickerModal";
-import { HangTagSheetModal } from "./HangTagSheetModal";
+
+const AiStudioEnhanceModal = dynamic(
+  () => import("./AiStudioEnhanceModal").then((m) => m.AiStudioEnhanceModal),
+  { ssr: false }
+);
+
+const BarcodeStickerModal = dynamic(
+  () => import("./BarcodeStickerModal").then((m) => m.BarcodeStickerModal),
+  { ssr: false }
+);
+
+const HangTagSheetModal = dynamic(
+  () => import("./HangTagSheetModal").then((m) => m.HangTagSheetModal),
+  { ssr: false }
+);
 
 export interface ProductFormProps {
   initialProduct?: IProduct | null;
@@ -271,6 +285,7 @@ export function ProductForm({
         }
         setCategories((prev) => [...prev, res.data!]);
         setCategoryId(res.data.id);
+        invalidateCache(CACHE_KEYS.categories);
       } else {
         const res = await createBrandAction({ name: quickAddName.trim() });
         if (!res.success || !res.data) {
@@ -279,6 +294,7 @@ export function ProductForm({
         }
         setBrands((prev) => [...prev, res.data!]);
         setBrandId(res.data.id);
+        invalidateCache(CACHE_KEYS.brands);
       }
       setQuickAddType(null);
       setQuickAddName("");
@@ -410,6 +426,9 @@ export function ProductForm({
         }
       }
 
+      invalidateCache(CACHE_KEYS.products);
+      invalidateCache("pos:products:");
+      invalidateCache("inventory:");
       router.push("/dashboard/products");
       router.refresh();
     } finally {
@@ -636,6 +655,10 @@ export function ProductForm({
                     <img
                       src={thumbnailUrl}
                       alt="Preview"
+                      width={64}
+                      height={64}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -984,18 +1007,20 @@ export function ProductForm({
         />
       )}
 
-      <HangTagSheetModal
-        isOpen={sheetModalOpen}
-        onClose={() => setSheetModalOpen(false)}
-        productName={name || "Garment"}
-        color={color}
-        tags={sizeVariants.map((v) => ({
-          size: v.size,
-          sku: v.sku,
-          barcode: v.barcode,
-          price: effectiveUnitPrice,
-        }))}
-      />
+      {sheetModalOpen && (
+        <HangTagSheetModal
+          isOpen={sheetModalOpen}
+          onClose={() => setSheetModalOpen(false)}
+          productName={name || "Garment"}
+          color={color}
+          tags={sizeVariants.map((v) => ({
+            size: v.size,
+            sku: v.sku,
+            barcode: v.barcode,
+            price: effectiveUnitPrice,
+          }))}
+        />
+      )}
 
       {aiModalOpen && (
         <AiStudioEnhanceModal

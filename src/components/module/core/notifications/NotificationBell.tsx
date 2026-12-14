@@ -15,6 +15,12 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  getCachedData,
+  setCachedData,
+} from "../../../../lib/client-cache";
+import {
   getMyNotifications,
   getVapidPublicKey,
   markAllNotificationsRead,
@@ -93,9 +99,17 @@ const getTypeConfig = (type: NotificationType) => {
 export function NotificationBell() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<INotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const initialCached = getCachedData<{
+    items: INotification[];
+    unreadCount: number;
+  }>(CACHE_KEYS.notifications);
+  const [notifications, setNotifications] = useState<INotification[]>(
+    () => initialCached?.items ?? []
+  );
+  const [unreadCount, setUnreadCount] = useState(
+    () => initialCached?.unreadCount ?? 0
+  );
+  const [isLoading, setIsLoading] = useState(() => !initialCached);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
   const [pushState, setPushState] = useState<PushState>("checking");
   const [isSubscribingPush, setIsSubscribingPush] = useState(false);
@@ -108,6 +122,11 @@ export function NotificationBell() {
       if (res.success && res.data) {
         setNotifications(res.data.items);
         setUnreadCount(res.data.unreadCount);
+        setCachedData(
+          CACHE_KEYS.notifications,
+          { items: res.data.items, unreadCount: res.data.unreadCount },
+          DEFAULT_STALE_TIMES.notifications
+        );
       }
     } catch {
       // Fail silently on background poll
@@ -125,6 +144,11 @@ export function NotificationBell() {
         if (active && res.success && res.data) {
           setNotifications(res.data.items);
           setUnreadCount(res.data.unreadCount);
+          setCachedData(
+            CACHE_KEYS.notifications,
+            { items: res.data.items, unreadCount: res.data.unreadCount },
+            DEFAULT_STALE_TIMES.notifications
+          );
         }
       } catch {
         // Fail silently on background poll
@@ -276,15 +300,41 @@ export function NotificationBell() {
 
   const handleMarkAllRead = async () => {
     if (unreadCount === 0 || isMarkingAll) return;
+    const prevNotifications = notifications;
+    const prevUnreadCount = unreadCount;
+    const nextNotifications = notifications.map((item) => ({
+      ...item,
+      isRead: true,
+    }));
+
+    // Optimistic UI update
+    setNotifications(nextNotifications);
+    setUnreadCount(0);
+    setCachedData(
+      CACHE_KEYS.notifications,
+      { items: nextNotifications, unreadCount: 0 },
+      DEFAULT_STALE_TIMES.notifications
+    );
     setIsMarkingAll(true);
     try {
       const res = await markAllNotificationsRead();
-      if (res.success) {
-        setNotifications((prev) =>
-          prev.map((item) => ({ ...item, isRead: true }))
+      if (!res.success) {
+        setNotifications(prevNotifications);
+        setUnreadCount(prevUnreadCount);
+        setCachedData(
+          CACHE_KEYS.notifications,
+          { items: prevNotifications, unreadCount: prevUnreadCount },
+          DEFAULT_STALE_TIMES.notifications
         );
-        setUnreadCount(0);
       }
+    } catch {
+      setNotifications(prevNotifications);
+      setUnreadCount(prevUnreadCount);
+      setCachedData(
+        CACHE_KEYS.notifications,
+        { items: prevNotifications, unreadCount: prevUnreadCount },
+        DEFAULT_STALE_TIMES.notifications
+      );
     } finally {
       setIsMarkingAll(false);
     }
@@ -292,11 +342,32 @@ export function NotificationBell() {
 
   const handleNotificationClick = async (item: INotification) => {
     if (!item.isRead) {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+      const prevNotifications = notifications;
+      const prevUnreadCount = unreadCount;
+      const nextNotifications = notifications.map((n) =>
+        n.id === item.id ? { ...n, isRead: true } : n
       );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-      void markNotificationRead(item.id);
+      const nextUnread = Math.max(0, prevUnreadCount - 1);
+
+      setNotifications(nextNotifications);
+      setUnreadCount(nextUnread);
+      setCachedData(
+        CACHE_KEYS.notifications,
+        { items: nextNotifications, unreadCount: nextUnread },
+        DEFAULT_STALE_TIMES.notifications
+      );
+
+      void markNotificationRead(item.id).then((res) => {
+        if (!res.success) {
+          setNotifications(prevNotifications);
+          setUnreadCount(prevUnreadCount);
+          setCachedData(
+            CACHE_KEYS.notifications,
+            { items: prevNotifications, unreadCount: prevUnreadCount },
+            DEFAULT_STALE_TIMES.notifications
+          );
+        }
+      });
     }
     if (item.link) {
       setOpen(false);

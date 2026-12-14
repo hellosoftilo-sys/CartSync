@@ -45,7 +45,7 @@ export function QuickDiscountModal({
     item && !initialHasDiscount ? 10 : null
   );
   const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmitting = false;
 
   if (!isOpen || !item || !item.variantId) return null;
 
@@ -93,8 +93,22 @@ export function QuickDiscountModal({
       return;
     }
 
-    setIsSubmitting(true);
+    const previousDiscountPrice = item.discountPrice ?? null;
+    const optimisticPrice =
+      selectedPercent !== null
+        ? Math.round(sellingPrice * (1 - selectedPercent / 100) * 100) / 100
+        : parsedPrice;
+
     setError(null);
+    // Optimistically update UI & close immediately
+    onSuccess({ variantId, discountPrice: optimisticPrice });
+    onNotify({
+      type: "success",
+      text: `Quick discount applied to ${item.productName}${
+        item.variantName ? ` (${item.variantName})` : ""
+      }.`,
+    });
+    onClose();
 
     try {
       const payload =
@@ -104,47 +118,55 @@ export function QuickDiscountModal({
 
       const res = await applyQuickDiscountAction(variantId, payload);
       if (res.success) {
-        const nextPrice = res.data?.discountPrice ?? parsedPrice;
-        onSuccess({ variantId, discountPrice: nextPrice });
-        onNotify({
-          type: "success",
-          text: `Quick discount applied to ${item.productName}${
-            item.variantName ? ` (${item.variantName})` : ""
-          }.`,
-        });
-        onClose();
+        const confirmedPrice = res.data?.discountPrice ?? optimisticPrice;
+        if (confirmedPrice !== optimisticPrice) {
+          onSuccess({ variantId, discountPrice: confirmedPrice });
+        }
       } else {
-        setError(res.message || "Failed to apply quick discount.");
+        onSuccess({ variantId, discountPrice: previousDiscountPrice });
+        onNotify({
+          type: "error",
+          text: res.message || "Failed to apply quick discount. Reverted.",
+        });
       }
     } catch {
-      setError("Network error while updating discount.");
-    } finally {
-      setIsSubmitting(false);
+      onSuccess({ variantId, discountPrice: previousDiscountPrice });
+      onNotify({
+        type: "error",
+        text: "Network error while updating discount. Reverted.",
+      });
     }
   };
 
   const handleRemoveDiscount = async () => {
-    setIsSubmitting(true);
+    const previousDiscountPrice = item.discountPrice ?? null;
     setError(null);
+
+    // Optimistically remove discount immediately
+    onSuccess({ variantId, discountPrice: null });
+    onNotify({
+      type: "success",
+      text: `Discount removed from ${item.productName}.`,
+    });
+    onClose();
 
     try {
       const res = await applyQuickDiscountAction(variantId, {
         discountPrice: null,
       });
-      if (res.success) {
-        onSuccess({ variantId, discountPrice: null });
+      if (!res.success) {
+        onSuccess({ variantId, discountPrice: previousDiscountPrice });
         onNotify({
-          type: "success",
-          text: `Discount removed from ${item.productName}.`,
+          type: "error",
+          text: res.message || "Failed to remove discount. Reverted.",
         });
-        onClose();
-      } else {
-        setError(res.message || "Failed to remove discount.");
       }
     } catch {
-      setError("Network error while removing discount.");
-    } finally {
-      setIsSubmitting(false);
+      onSuccess({ variantId, discountPrice: previousDiscountPrice });
+      onNotify({
+        type: "error",
+        text: "Network error while removing discount. Reverted.",
+      });
     }
   };
 

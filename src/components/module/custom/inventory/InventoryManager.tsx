@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -37,8 +38,21 @@ import {
   receiveTransferAction,
   type IStockTransfer,
 } from "../../../../services/commerce/transfer.service";
+import { useCachedData } from "../../../../hooks/useCachedData";
+import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  invalidateCache,
+} from "../../../../lib/client-cache";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
-import { BarcodeStickerModal } from "../products/BarcodeStickerModal";
+
+const BarcodeStickerModal = dynamic(
+  () =>
+    import("../products/BarcodeStickerModal").then(
+      (m) => m.BarcodeStickerModal
+    ),
+  { ssr: false }
+);
 
 export interface InventoryManagerProps {
   initialInventory: IInventoryItem[];
@@ -98,10 +112,28 @@ export function InventoryManager({
   };
 
   const [activeTab, setActiveTab] = useState<"MATRIX" | "TRANSFERS">("MATRIX");
-  const [inventory, setInventory] =
-    useState<IInventoryItem[]>(initialInventory);
-  const [transfers, setTransfers] =
-    useState<IStockTransfer[]>(initialTransfers);
+  const { data: inventory, mutate: mutateInventory } = useCachedData<
+    IInventoryItem[]
+  >({
+    cacheKey: CACHE_KEYS.inventory("ALL"),
+    initialData: initialInventory,
+    staleTime: DEFAULT_STALE_TIMES.operational,
+    fetcher: async () => {
+      const res = await getInventoryAction();
+      return res.success && Array.isArray(res.data) ? res.data : null;
+    },
+  });
+  const { data: transfers, mutate: mutateTransfers } = useCachedData<
+    IStockTransfer[]
+  >({
+    cacheKey: CACHE_KEYS.transfers,
+    initialData: initialTransfers,
+    staleTime: DEFAULT_STALE_TIMES.operational,
+    fetcher: async () => {
+      const res = await getTransfersAction();
+      return res.success && Array.isArray(res.data) ? res.data : null;
+    },
+  });
   const [search, setSearch] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
@@ -215,11 +247,14 @@ export function InventoryManager({
       getTransfersAction(),
     ]);
     if (invRes.success && Array.isArray(invRes.data)) {
-      setInventory(invRes.data);
+      mutateInventory(invRes.data);
     }
     if (trRes.success && Array.isArray(trRes.data)) {
-      setTransfers(trRes.data);
+      mutateTransfers(trRes.data);
     }
+    invalidateCache("pos:products:");
+    invalidateCache(CACHE_KEYS.products);
+    invalidateCache("dead-stock:");
   };
 
   const filteredInventory = useMemo(() => {

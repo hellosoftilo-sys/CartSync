@@ -4,10 +4,19 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  fetchWithCache,
+  getCachedData,
+  seedCacheIfStale,
+  setCachedData,
+} from "../lib/client-cache";
 import { siteConfig } from "../config/site.config";
 import {
   getBranchesAction,
@@ -68,7 +77,21 @@ export function BranchProvider({
   const lockedBranchId = user.branchId ? String(user.branchId) : null;
   const isBranchLocked = Boolean(lockedBranchId);
 
-  const [branches, setBranches] = useState<IBranch[]>(initialBranches);
+  const [branches, setBranches] = useState<IBranch[]>(() => {
+    const cached = getCachedData<IBranch[]>(CACHE_KEYS.branches);
+    if (cached && cached.length > 0) return cached;
+    return initialBranches;
+  });
+
+  useEffect(() => {
+    if (initialBranches.length > 0) {
+      seedCacheIfStale(
+        CACHE_KEYS.branches,
+        initialBranches,
+        DEFAULT_STALE_TIMES.master
+      );
+    }
+  }, [initialBranches]);
   const [isLoadingBranches, setIsLoadingBranches] = useState(false);
 
   const storedBranchId = useSyncExternalStore(
@@ -89,9 +112,17 @@ export function BranchProvider({
   const refreshBranches = useCallback(async () => {
     setIsLoadingBranches(true);
     try {
-      const res = await getBranchesAction();
-      if (res.success && Array.isArray(res.data)) {
-        setBranches(res.data);
+      const fresh = await fetchWithCache<IBranch[]>(
+        CACHE_KEYS.branches,
+        async () => {
+          const res = await getBranchesAction();
+          return res.success && Array.isArray(res.data) ? res.data : null;
+        },
+        { staleTime: DEFAULT_STALE_TIMES.master, force: true }
+      );
+      if (fresh) {
+        setCachedData(CACHE_KEYS.branches, fresh, DEFAULT_STALE_TIMES.master);
+        setBranches(fresh);
       }
     } finally {
       setIsLoadingBranches(false);

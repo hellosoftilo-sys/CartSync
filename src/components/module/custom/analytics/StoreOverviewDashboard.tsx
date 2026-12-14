@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -22,8 +23,25 @@ import {
   type IAnalyticsOverview,
 } from "../../../../services/commerce/analytics.service";
 import type { OrderStatus } from "../../../../services/commerce/order.service";
+import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  fetchWithCache,
+  getCachedData,
+  isCacheStale,
+  seedCacheIfStale,
+} from "../../../../lib/client-cache";
 import { usePermission } from "../../../shared/PermissionProvider";
-import { SalesTrendChart } from "./SalesTrendChart";
+
+const SalesTrendChart = dynamic(
+  () => import("./SalesTrendChart").then((m) => m.SalesTrendChart),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-800" />
+    ),
+  }
+);
 
 export interface StoreOverviewDashboardProps {
   initialData: IAnalyticsOverview | null;
@@ -83,9 +101,22 @@ export function StoreOverviewDashboard({
   const { hasPermission } = usePermission();
   const canViewProfit = hasPermission("analytics.view_profit");
   const [range, setRange] = useState<AnalyticsRange>("7d");
-  const [data, setData] = useState<IAnalyticsOverview>(
-    initialData ?? EMPTY_OVERVIEW
-  );
+  const initialCacheKey = CACHE_KEYS.analytics("ALL", "7d");
+  const [data, setData] = useState<IAnalyticsOverview>(() => {
+    const cached = getCachedData<IAnalyticsOverview>(initialCacheKey);
+    if (cached) return cached;
+    return initialData ?? EMPTY_OVERVIEW;
+  });
+
+  useEffect(() => {
+    if (initialData) {
+      seedCacheIfStale(
+        initialCacheKey,
+        initialData,
+        DEFAULT_STALE_TIMES.operational
+      );
+    }
+  }, [initialCacheKey, initialData]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
 
@@ -93,7 +124,7 @@ export function StoreOverviewDashboard({
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    // Skip redundant fetch on initial mount if branch is ALL and range is 7d and we already have initialData
+    const cacheKey = CACHE_KEYS.analytics(selectedBranchId, range);
     if (isFirstRender.current) {
       isFirstRender.current = false;
       if (selectedBranchId === "ALL" && range === "7d" && initialData) {
@@ -101,25 +132,53 @@ export function StoreOverviewDashboard({
       }
     }
 
+    const cached = getCachedData<IAnalyticsOverview>(cacheKey);
     const currentRequestId = ++requestIdRef.current;
-    setIsLoading(true);
-    setError(null);
 
-    getAnalyticsOverviewAction({
-      branchId: selectedBranchId,
-      range,
-    })
-      .then((res) => {
+    if (cached) {
+      Promise.resolve().then(() => {
         if (requestIdRef.current !== currentRequestId) return;
-        if (res.success && res.data) {
-          setData(res.data);
-        } else {
-          setError(res.message || "Failed to load analytics overview");
+        setData(cached);
+        setError(null);
+      });
+      if (!isCacheStale(cacheKey, DEFAULT_STALE_TIMES.operational)) {
+        return;
+      }
+    } else {
+      Promise.resolve().then(() => {
+        if (requestIdRef.current !== currentRequestId) return;
+        setIsLoading(true);
+        setError(null);
+      });
+    }
+
+    fetchWithCache<IAnalyticsOverview>(
+      cacheKey,
+      async () => {
+        const res = await getAnalyticsOverviewAction({
+          branchId: selectedBranchId,
+          range,
+        });
+        if (res.success && res.data) return res.data;
+        throw new Error(res.message || "Failed to load analytics overview");
+      },
+      { staleTime: DEFAULT_STALE_TIMES.operational, force: true }
+    )
+      .then((fresh) => {
+        if (requestIdRef.current !== currentRequestId) return;
+        if (fresh) {
+          setData(fresh);
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (requestIdRef.current !== currentRequestId) return;
-        setError("Unable to reach analytics service.");
+        if (!cached) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to reach analytics service."
+          );
+        }
       })
       .finally(() => {
         if (requestIdRef.current === currentRequestId) {

@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -18,16 +19,13 @@ import {
   LayoutGrid,
   List,
   Lock,
-  Minus,
   MonitorSmartphone,
   Package,
   PauseCircle,
   Phone,
-  Plus,
   Search,
   ShoppingCart,
   Store,
-  Trash2,
   UserPlus,
   Wallet,
   X,
@@ -35,6 +33,13 @@ import {
 import { siteConfig } from "../../../../config/site.config";
 import { useBranch } from "../../../../context/BranchContext";
 import { useBarcodeScanner } from "../../../../hooks/useBarcodeScanner";
+import { useCachedData } from "../../../../hooks/useCachedData";
+import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  invalidateCache,
+  seedCacheIfStale,
+} from "../../../../lib/client-cache";
 import { formatBdt } from "../../../../lib/formatters";
 import {
   getProductsAction,
@@ -56,32 +61,58 @@ import {
   getActiveShift,
   type ICashShift,
 } from "../../../../services/cash-shifts.service";
-import { ThermalReceiptModal } from "./ThermalReceiptModal";
-import { ExchangeReturnModal } from "../../../orders/ExchangeReturnModal";
-import {
-  CloseShiftModal,
-  OpenRegisterModal,
-  PettyCashExpenseModal,
-} from "../cash-register/CashShiftModals";
-import { ShiftZReportPrint } from "../../../print/ShiftZReportPrint";
 import { usePermission } from "../../../shared/PermissionProvider";
+import {
+  PosCartItemRow,
+  PosProductGridCard,
+  PosProductListRow,
+  type PosCartItem,
+} from "./PosMemoRows";
+
+const ThermalReceiptModal = dynamic(
+  () => import("./ThermalReceiptModal").then((m) => m.ThermalReceiptModal),
+  { ssr: false }
+);
+
+const ExchangeReturnModal = dynamic(
+  () =>
+    import("../../../orders/ExchangeReturnModal").then(
+      (m) => m.ExchangeReturnModal
+    ),
+  { ssr: false }
+);
+
+const OpenRegisterModal = dynamic(
+  () =>
+    import("../cash-register/CashShiftModals").then((m) => m.OpenRegisterModal),
+  { ssr: false }
+);
+
+const CloseShiftModal = dynamic(
+  () =>
+    import("../cash-register/CashShiftModals").then((m) => m.CloseShiftModal),
+  { ssr: false }
+);
+
+const PettyCashExpenseModal = dynamic(
+  () =>
+    import("../cash-register/CashShiftModals").then(
+      (m) => m.PettyCashExpenseModal
+    ),
+  { ssr: false }
+);
+
+const ShiftZReportPrint = dynamic(
+  () =>
+    import("../../../print/ShiftZReportPrint").then((m) => m.ShiftZReportPrint),
+  { ssr: false }
+);
 
 export interface PosTerminalProps {
   initialProducts: IProduct[];
 }
 
-interface CartItem {
-  variantId: string;
-  productId: string;
-  productName: string;
-  sku: string;
-  barcode: string;
-  variantLabel: string;
-  unitPrice: number;
-  quantity: number;
-  discount: number;
-  maxStock: number;
-}
+type CartItem = PosCartItem;
 
 interface HeldCart {
   id: string;
@@ -214,7 +245,37 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [products, setProducts] = useState<IProduct[]>(initialProducts);
+  const posCatalogKey = CACHE_KEYS.posProducts(activeBranchId);
+  const {
+    data: products,
+    mutate: mutateProducts,
+    refresh: refreshProducts,
+  } = useCachedData<IProduct[]>({
+    cacheKey: posCatalogKey,
+    initialData: initialProducts,
+    staleTime: DEFAULT_STALE_TIMES.catalog,
+    fetcher: async () => {
+      const res = await getProductsAction();
+      return res.success && Array.isArray(res.data) ? res.data : null;
+    },
+  });
+
+  // Seed master products cache & periodically sync stock deltas in background
+  useEffect(() => {
+    if (initialProducts.length > 0) {
+      seedCacheIfStale(
+        CACHE_KEYS.products,
+        initialProducts,
+        DEFAULT_STALE_TIMES.catalog
+      );
+    }
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void refreshProducts(true);
+      }
+    }, 45_000);
+    return () => clearInterval(interval);
+  }, [initialProducts, refreshProducts]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [viewMode, setViewMode] = useState<"GRID" | "LIST">("GRID");
@@ -427,7 +488,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     [activeBranchId]
   );
 
-  const getEffectivePrice = (variant: IProductVariant): number => {
+  const getEffectivePrice = useCallback((variant: IProductVariant): number => {
     if (
       typeof variant.discountPrice === "number" &&
       variant.discountPrice > 0 &&
@@ -436,7 +497,26 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       return variant.discountPrice;
     }
     return variant.sellingPrice;
-  };
+  }, []);
+
+  // O(1) in-memory barcode & SKU lookup index for < 10ms barcode scanning
+  const barcodeIndex = useMemo(() => {
+    const map = new Map<
+      string,
+      { product: IProduct; variant: IProductVariant }
+    >();
+    for (const product of products) {
+      for (const variant of product.variants ?? []) {
+        if (variant.barcode) {
+          map.set(variant.barcode.trim().toLowerCase(), { product, variant });
+        }
+        if (variant.sku) {
+          map.set(variant.sku.trim().toLowerCase(), { product, variant });
+        }
+      }
+    }
+    return map;
+  }, [products]);
 
   const addItemToCart = useCallback(
     (item: Omit<CartItem, "quantity" | "discount">) => {
@@ -485,7 +565,31 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       if (!code) return false;
 
       setScanError(null);
-      // 1. Try backend barcode/SKU lookup endpoint first
+      const lower = code.toLowerCase();
+
+      // 1. Instant < 1ms O(1) lookup against cached branch catalog index
+      const localMatch = barcodeIndex.get(lower);
+      if (localMatch) {
+        const { product, variant } = localMatch;
+        addItemToCart({
+          variantId: variant.id ?? variant.sku,
+          productId: product.id,
+          productName: product.name,
+          sku: variant.sku,
+          barcode: variant.barcode ?? variant.sku,
+          variantLabel: [
+            variant.attributes?.size ?? variant.size,
+            variant.attributes?.color ?? variant.color,
+          ]
+            .filter(Boolean)
+            .join(" / "),
+          unitPrice: getEffectivePrice(variant),
+          maxStock: getVariantBranchStock(variant),
+        });
+        return true;
+      }
+
+      // 2. Fallback to backend barcode/SKU lookup only if missing from local cache
       const res = await lookupProductByCodeAction(code, activeBranchId);
       if (res.success && res.data) {
         const scanned = res.data;
@@ -507,35 +611,8 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           unitPrice: price,
           maxStock: scanned.availableStock,
         });
+        void refreshProducts(true);
         return true;
-      }
-
-      // 2. Fallback to exact barcode/SKU match in loaded catalog
-      const lower = code.toLowerCase();
-      for (const product of products) {
-        for (const variant of product.variants ?? []) {
-          if (
-            (variant.barcode?.toLowerCase() ?? "") === lower ||
-            variant.sku.toLowerCase() === lower
-          ) {
-            addItemToCart({
-              variantId: variant.id ?? variant.sku,
-              productId: product.id,
-              productName: product.name,
-              sku: variant.sku,
-              barcode: variant.barcode ?? variant.sku,
-              variantLabel: [
-                variant.attributes?.size ?? variant.size,
-                variant.attributes?.color ?? variant.color,
-              ]
-                .filter(Boolean)
-                .join(" / "),
-              unitPrice: getEffectivePrice(variant),
-              maxStock: getVariantBranchStock(variant),
-            });
-            return true;
-          }
-        }
       }
 
       triggerScanError(`No product found matching barcode or SKU "${code}".`);
@@ -545,9 +622,11 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     [
       activeBranchId,
       addItemToCart,
+      barcodeIndex,
       focusSearchInput,
+      getEffectivePrice,
       getVariantBranchStock,
-      products,
+      refreshProducts,
       triggerScanError,
     ]
   );
@@ -601,28 +680,83 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     return ["ALL", ...Array.from(set).sort()];
   }, [products]);
 
+  // Pre-lowercased search index for < 10ms local filtering on every keystroke
+  const searchableCatalog = useMemo(
+    () =>
+      products.map((p) => {
+        const catName =
+          typeof p.category === "string" ? p.category : p.category?.name ?? "";
+        const brandName =
+          typeof p.brand === "string" ? p.brand : p.brand?.name ?? "";
+        const variantTokens = (p.variants ?? [])
+          .map((v) => `${v.sku} ${v.barcode ?? ""}`)
+          .join(" ");
+        return {
+          product: p,
+          catName,
+          searchText: `${p.name} ${brandName} ${variantTokens}`.toLowerCase(),
+        };
+      }),
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
-      const catName =
-        typeof p.category === "string" ? p.category : p.category?.name;
-      if (selectedCategory !== "ALL" && catName !== selectedCategory) {
-        return false;
-      }
-      if (!q) return true;
-      const brandName =
-        typeof p.brand === "string" ? p.brand : p.brand?.name ?? "";
-      return (
-        p.name.toLowerCase().includes(q) ||
-        brandName.toLowerCase().includes(q) ||
-        (p.variants ?? []).some(
-          (v) =>
-            v.sku.toLowerCase().includes(q) ||
-            (v.barcode?.toLowerCase().includes(q) ?? false)
+    return searchableCatalog
+      .filter((entry) => {
+        if (selectedCategory !== "ALL" && entry.catName !== selectedCategory) {
+          return false;
+        }
+        if (!q) return true;
+        return entry.searchText.includes(q);
+      })
+      .map((entry) => entry.product);
+  }, [searchableCatalog, searchQuery, selectedCategory]);
+
+  const handleRemoveCartItem = useCallback(
+    (variantId: string) => {
+      setCart((prev) => prev.filter((c) => c.variantId !== variantId));
+      focusSearchInput();
+    },
+    [focusSearchInput]
+  );
+
+  const handleDecrementCartItem = useCallback(
+    (variantId: string) => {
+      setCart((prev) =>
+        prev
+          .map((c) =>
+            c.variantId === variantId ? { ...c, quantity: c.quantity - 1 } : c
+          )
+          .filter((c) => c.quantity > 0)
+      );
+      focusSearchInput();
+    },
+    [focusSearchInput]
+  );
+
+  const handleIncrementCartItem = useCallback(
+    (variantId: string) => {
+      setCart((prev) =>
+        prev.map((c) =>
+          c.variantId === variantId
+            ? { ...c, quantity: Math.min(c.maxStock, c.quantity + 1) }
+            : c
         )
       );
-    });
-  }, [products, searchQuery, selectedCategory]);
+      focusSearchInput();
+    },
+    [focusSearchInput]
+  );
+
+  const handleCartDiscountChange = useCallback(
+    (variantId: string, discount: number) => {
+      setCart((prev) =>
+        prev.map((c) => (c.variantId === variantId ? { ...c, discount } : c))
+      );
+    },
+    []
+  );
 
   const subtotal = useMemo(
     () =>
@@ -806,6 +940,46 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         return;
       }
 
+      const soldQtyByVariant = new Map<string, number>();
+      for (const item of cart) {
+        soldQtyByVariant.set(
+          item.variantId,
+          (soldQtyByVariant.get(item.variantId) ?? 0) + item.quantity
+        );
+      }
+
+      // Optimistically update local branch stock immediately
+      mutateProducts((prev) =>
+        prev.map((p) => ({
+          ...p,
+          variants: (p.variants ?? []).map((v) => {
+            const vid = v.id ?? v.sku;
+            const soldQty = soldQtyByVariant.get(vid);
+            if (!soldQty) return v;
+            const adjustList = (list?: typeof v.inventories) =>
+              list?.map((st) => {
+                if (activeBranchId && st.branchId !== activeBranchId) return st;
+                const curAvail =
+                  st.availableQty ??
+                  st.availableStock ??
+                  Number(st.stockQty ?? st.physicalStock ?? 0) -
+                    Number(st.reservedQty ?? st.reservedStock ?? 0);
+                const nextAvail = Math.max(0, Number(curAvail) - soldQty);
+                return {
+                  ...st,
+                  availableQty: nextAvail,
+                  availableStock: nextAvail,
+                };
+              });
+            return {
+              ...v,
+              inventories: adjustList(v.inventories),
+              stocks: adjustList(v.stocks),
+            };
+          }),
+        }))
+      );
+
       setPaymentModalOpen(false);
       setCompletedOrder({
         ...res.data,
@@ -818,6 +992,10 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       setDiscountValue("");
       setCashTendered("");
       void refreshActiveShift(false);
+      void refreshProducts(true);
+      invalidateCache("inventory:");
+      invalidateCache(CACHE_KEYS.orders);
+      invalidateCache("analytics:");
     } finally {
       setIsCheckingOut(false);
     }
@@ -1041,212 +1219,27 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
               </div>
             ) : viewMode === "GRID" ? (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                {filteredProducts.map((product) => {
-                  const variants = product.variants ?? [];
-                  const primary = variants[0];
-                  const totalBranchStock = variants.reduce(
-                    (sum, v) => sum + getVariantBranchStock(v),
-                    0
-                  );
-                  const outOfStock = totalBranchStock <= 0;
-                  const displayPrice = primary ? getEffectivePrice(primary) : 0;
-                  const thumb = product.thumbnailUrl || product.imageUrl;
-
-                  return (
-                    <div
-                      key={product.id}
-                      className={`flex flex-col justify-between rounded-xl border bg-white p-2.5 shadow-xs transition-colors dark:bg-slate-900 ${
-                        outOfStock
-                          ? "border-slate-200 opacity-60 dark:border-slate-800"
-                          : "border-slate-200 hover:border-[var(--color-primary)] dark:border-slate-800"
-                      }`}
-                    >
-                      {/* Compact Horizontal Header */}
-                      <div className="flex items-start gap-2.5">
-                        <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-slate-100 bg-slate-100 dark:border-slate-800 dark:bg-slate-800">
-                          {thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={thumb}
-                              alt={product.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-slate-400">
-                              <Package className="h-4 w-4" />
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-1">
-                            <p className="line-clamp-2 text-xs font-semibold leading-tight text-slate-900 dark:text-slate-100">
-                              {product.name}
-                            </p>
-                            <span
-                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white ${
-                                outOfStock
-                                  ? "bg-red-600"
-                                  : totalBranchStock <= 5
-                                    ? "bg-amber-600"
-                                    : "bg-emerald-600"
-                              }`}
-                            >
-                              {outOfStock ? "Out" : totalBranchStock}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs font-bold text-[var(--color-primary)]">
-                            {formatBdt(displayPrice)}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* 1-Tap Inline Size Pills */}
-                      {variants.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
-                          {variants.map((v) => {
-                            const vStock = getVariantBranchStock(v);
-                            const vPrice = getEffectivePrice(v);
-                            const sizeLabel =
-                              v.attributes?.size ?? v.size ?? v.name ?? "STD";
-                            return (
-                              <button
-                                key={v.id ?? v.sku}
-                                type="button"
-                                disabled={vStock <= 0}
-                                title={`${sizeLabel} — ${vStock} left (${formatBdt(vPrice)})`}
-                                onClick={() =>
-                                  addItemToCart({
-                                    variantId: v.id ?? v.sku,
-                                    productId: product.id,
-                                    productName: product.name,
-                                    sku: v.sku,
-                                    barcode: v.barcode ?? v.sku,
-                                    variantLabel: [
-                                      v.attributes?.size ?? v.size,
-                                      v.attributes?.color ?? v.color,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(" / "),
-                                    unitPrice: vPrice,
-                                    maxStock: vStock,
-                                  })
-                                }
-                                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-                                  vStock <= 0
-                                    ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through dark:border-slate-800 dark:bg-slate-800"
-                                    : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                                }`}
-                              >
-                                <span>{sizeLabel}</span>
-                                <span className="text-[9px] font-normal opacity-75">
-                                  ({vStock})
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                {filteredProducts.map((product) => (
+                  <PosProductGridCard
+                    key={product.id}
+                    product={product}
+                    getVariantBranchStock={getVariantBranchStock}
+                    getEffectivePrice={getEffectivePrice}
+                    onAddVariant={addItemToCart}
+                  />
+                ))}
               </div>
             ) : (
               <div className="space-y-1.5">
-                {filteredProducts.map((product) => {
-                  const variants = product.variants ?? [];
-                  const primary = variants[0];
-                  const totalBranchStock = variants.reduce(
-                    (sum, v) => sum + getVariantBranchStock(v),
-                    0
-                  );
-                  const outOfStock = totalBranchStock <= 0;
-                  const displayPrice = primary ? getEffectivePrice(primary) : 0;
-                  const thumb = product.thumbnailUrl || product.imageUrl;
-
-                  return (
-                    <div
-                      key={product.id}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 dark:bg-slate-900 ${
-                        outOfStock
-                          ? "border-slate-200 opacity-60 dark:border-slate-800"
-                          : "border-slate-200 hover:border-[var(--color-primary)] dark:border-slate-800"
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <div className="h-9 w-9 shrink-0 overflow-hidden rounded-md bg-slate-100 dark:bg-slate-800">
-                          {thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={thumb}
-                              alt={product.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-slate-400">
-                              <Package className="h-4 w-4" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {product.name}
-                          </p>
-                          <p className="truncate font-mono text-[10px] text-slate-500">
-                            {primary?.sku ?? "—"}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs font-bold text-[var(--color-primary)]">
-                          {formatBdt(displayPrice)}
-                        </span>
-
-                        <div className="flex flex-wrap items-center gap-1">
-                          {variants.map((v) => {
-                            const vStock = getVariantBranchStock(v);
-                            const vPrice = getEffectivePrice(v);
-                            const sizeLabel =
-                              v.attributes?.size ?? v.size ?? v.name ?? "STD";
-                            return (
-                              <button
-                                key={v.id ?? v.sku}
-                                type="button"
-                                disabled={vStock <= 0}
-                                title={`${sizeLabel} — ${vStock} left (${formatBdt(vPrice)})`}
-                                onClick={() =>
-                                  addItemToCart({
-                                    variantId: v.id ?? v.sku,
-                                    productId: product.id,
-                                    productName: product.name,
-                                    sku: v.sku,
-                                    barcode: v.barcode ?? v.sku,
-                                    variantLabel: [
-                                      v.attributes?.size ?? v.size,
-                                      v.attributes?.color ?? v.color,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(" / "),
-                                    unitPrice: vPrice,
-                                    maxStock: vStock,
-                                  })
-                                }
-                                className={`rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                  vStock <= 0
-                                    ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through dark:border-slate-800 dark:bg-slate-800"
-                                    : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                                }`}
-                              >
-                                {sizeLabel} ({vStock})
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                {filteredProducts.map((product) => (
+                  <PosProductListRow
+                    key={product.id}
+                    product={product}
+                    getVariantBranchStock={getVariantBranchStock}
+                    getEffectivePrice={getEffectivePrice}
+                    onAddVariant={addItemToCart}
+                  />
+                ))}
               </div>
             )}
           </div>
@@ -1342,123 +1335,15 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
             ) : (
               <ul className="space-y-2">
                 {cart.map((item) => (
-                  <li
+                  <PosCartItemRow
                     key={item.variantId}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/50"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {item.productName}
-                        </p>
-                        <p className="truncate font-mono text-[10px] text-slate-500">
-                          {item.sku}
-                          {item.variantLabel ? ` • ${item.variantLabel}` : ""}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCart((prev) =>
-                            prev.filter((c) => c.variantId !== item.variantId)
-                          );
-                          focusSearchInput();
-                        }}
-                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCart((prev) =>
-                              prev
-                                .map((c) =>
-                                  c.variantId === item.variantId
-                                    ? { ...c, quantity: c.quantity - 1 }
-                                    : c
-                                )
-                                .filter((c) => c.quantity > 0)
-                            );
-                            focusSearchInput();
-                          }}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="w-8 text-center text-xs font-bold">
-                          {item.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={item.quantity >= item.maxStock}
-                          onClick={() => {
-                            setCart((prev) =>
-                              prev.map((c) =>
-                                c.variantId === item.variantId
-                                  ? {
-                                      ...c,
-                                      quantity: Math.min(
-                                        c.maxStock,
-                                        c.quantity + 1
-                                      ),
-                                    }
-                                  : c
-                              )
-                            );
-                            focusSearchInput();
-                          }}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </div>
-
-                      <div
-                        className="flex items-center gap-1.5"
-                        title={
-                          canApplyDiscount
-                            ? undefined
-                            : "Requires discount permission"
-                        }
-                      >
-                        <span className="text-[10px] text-slate-400">Disc:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          disabled={!canApplyDiscount}
-                          value={item.discount || ""}
-                          onChange={(e) => {
-                            if (!canApplyDiscount) return;
-                            const val = Math.max(0, Number(e.target.value) || 0);
-                            setCart((prev) =>
-                              prev.map((c) =>
-                                c.variantId === item.variantId
-                                  ? { ...c, discount: val }
-                                  : c
-                              )
-                            );
-                          }}
-                          placeholder="0"
-                          className="w-14 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right text-xs disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800"
-                        />
-                      </div>
-
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">
-                        {formatBdt(
-                          Math.max(
-                            0,
-                            item.unitPrice * item.quantity - item.discount
-                          )
-                        )}
-                      </span>
-                    </div>
-                  </li>
+                    item={item}
+                    canApplyDiscount={canApplyDiscount}
+                    onRemove={handleRemoveCartItem}
+                    onDecrement={handleDecrementCartItem}
+                    onIncrement={handleIncrementCartItem}
+                    onDiscountChange={handleCartDiscountChange}
+                  />
                 ))}
               </ul>
             )}
@@ -1807,52 +1692,56 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       )}
 
       {/* Thermal Receipt Print Modal */}
-      <ThermalReceiptModal
-        order={completedOrder}
-        onClose={() => setCompletedOrder(null)}
-      />
+      {completedOrder && (
+        <ThermalReceiptModal
+          order={completedOrder}
+          onClose={() => setCompletedOrder(null)}
+        />
+      )}
 
       {/* Garment Exchange & Return Modal */}
-      <ExchangeReturnModal
-        isOpen={exchangeModalOpen}
-        onClose={() => setExchangeModalOpen(false)}
-        products={products}
-        onExchangeSuccess={() => {
-          void getProductsAction().then((res) => {
-            if (res.success && Array.isArray(res.data)) {
-              setProducts(res.data);
-            }
-          });
-          void refreshActiveShift(false);
-        }}
-      />
+      {exchangeModalOpen && (
+        <ExchangeReturnModal
+          isOpen={exchangeModalOpen}
+          onClose={() => setExchangeModalOpen(false)}
+          products={products}
+          onExchangeSuccess={() => {
+            void refreshProducts(true);
+            void refreshActiveShift(false);
+            invalidateCache("inventory:");
+            invalidateCache(CACHE_KEYS.orders);
+          }}
+        />
+      )}
 
       {/* Open Cash Drawer Modal */}
-      <OpenRegisterModal
-        isOpen={openRegisterModalOpen}
-        branchId={activeBranchId}
-        branchName={activeBranch?.name}
-        allowSkip
-        onClose={() => {
-          if (activeBranchId) {
-            skippedBranchesRef.current.add(activeBranchId);
-          }
-          setOpenRegisterModalOpen(false);
-        }}
-        onSuccess={(shift) => {
-          if (activeBranchId) {
-            skippedBranchesRef.current.delete(activeBranchId);
-          }
-          setActiveShift(shift);
-          setOpenRegisterModalOpen(false);
-          showShiftToast(
-            `Register opened with ${formatBdt(shift.openingCash)} float.`
-          );
-        }}
-      />
+      {openRegisterModalOpen && (
+        <OpenRegisterModal
+          isOpen={openRegisterModalOpen}
+          branchId={activeBranchId}
+          branchName={activeBranch?.name}
+          allowSkip
+          onClose={() => {
+            if (activeBranchId) {
+              skippedBranchesRef.current.add(activeBranchId);
+            }
+            setOpenRegisterModalOpen(false);
+          }}
+          onSuccess={(shift) => {
+            if (activeBranchId) {
+              skippedBranchesRef.current.delete(activeBranchId);
+            }
+            setActiveShift(shift);
+            setOpenRegisterModalOpen(false);
+            showShiftToast(
+              `Register opened with ${formatBdt(shift.openingCash)} float.`
+            );
+          }}
+        />
+      )}
 
       {/* Petty Cash Expense Modal */}
-      {activeShift && (
+      {activeShift && expenseModalOpen && (
         <PettyCashExpenseModal
           isOpen={expenseModalOpen}
           shiftId={activeShift.id}
@@ -1866,21 +1755,23 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       )}
 
       {/* Day-End Cash Reconciliation & Close Shift Modal */}
-      <CloseShiftModal
-        isOpen={closeShiftModalOpen}
-        shift={activeShift}
-        onClose={() => setCloseShiftModalOpen(false)}
-        onSuccess={(closedShift) => {
-          setCloseShiftModalOpen(false);
-          setActiveShift(null);
-          setCompletedOrder(null);
-          setZReportShift(closedShift);
-          showShiftToast("Shift closed. Printing 80mm Z-Report...");
-        }}
-      />
+      {closeShiftModalOpen && (
+        <CloseShiftModal
+          isOpen={closeShiftModalOpen}
+          shift={activeShift}
+          onClose={() => setCloseShiftModalOpen(false)}
+          onSuccess={(closedShift) => {
+            setCloseShiftModalOpen(false);
+            setActiveShift(null);
+            setCompletedOrder(null);
+            setZReportShift(closedShift);
+            showShiftToast("Shift closed. Printing 80mm Z-Report...");
+          }}
+        />
+      )}
 
       {/* 80mm Thermal Z-Report Portal */}
-      <ShiftZReportPrint shift={zReportShift} />
+      {zReportShift && <ShiftZReportPrint shift={zReportShift} />}
 
       {/* Floating Shift Action Toast */}
       {shiftToast && (

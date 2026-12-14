@@ -1,28 +1,48 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Eye,
   EyeOff,
-  Package,
   Pencil,
   Plus,
   Tag,
   Trash2,
 } from "lucide-react";
 import { useBranch } from "../../../../context/BranchContext";
+import { useCachedData } from "../../../../hooks/useCachedData";
+import {
+  CACHE_KEYS,
+  DEFAULT_STALE_TIMES,
+  invalidateCache,
+} from "../../../../lib/client-cache";
 import { formatBdt } from "../../../../lib/formatters";
 import {
   deleteProductAction,
+  getProductsAction,
   type IProduct,
   type IProductVariant,
 } from "../../../../services/commerce/catalog.service";
 import type { IInventoryItem } from "../../../../services/commerce/inventory.service";
-import { ConfirmModal } from "../../../common/feedback/ConfirmModal";
+import { ProductThumbnail } from "../../../common/ProductThumbnail";
 import { DataTable, type IDataTableColumn } from "../../../common/table/DataTable";
 import { usePermission } from "../../../shared/PermissionProvider";
-import { HangTagSheetModal, type HangTagItem } from "./HangTagSheetModal";
+import type { HangTagItem } from "./HangTagSheetModal";
+
+const ConfirmModal = dynamic(
+  () =>
+    import("../../../common/feedback/ConfirmModal").then(
+      (m) => m.ConfirmModal
+    ),
+  { ssr: false }
+);
+
+const HangTagSheetModal = dynamic(
+  () => import("./HangTagSheetModal").then((m) => m.HangTagSheetModal),
+  { ssr: false }
+);
 
 export interface ProductsTableProps {
   initialProducts: IProduct[];
@@ -47,7 +67,15 @@ export function ProductsTable({
   const { hasPermission } = usePermission();
   const canViewCost = hasPermission("products.view_cost");
   const canManageProducts = hasPermission("products.manage");
-  const [products, setProducts] = useState<IProduct[]>(initialProducts);
+  const { data: products, mutate: mutateProducts } = useCachedData<IProduct[]>({
+    cacheKey: CACHE_KEYS.products,
+    initialData: initialProducts,
+    staleTime: DEFAULT_STALE_TIMES.catalog,
+    fetcher: async () => {
+      const res = await getProductsAction();
+      return res.success && Array.isArray(res.data) ? res.data : null;
+    },
+  });
   const [search, setSearch] = useState("");
   const [onlineFilter, setOnlineFilter] = useState<"ALL" | "ONLINE" | "POS_ONLY">(
     "ALL"
@@ -60,41 +88,44 @@ export function ProductsTable({
     tags: HangTagItem[];
   } | null>(null);
 
-  const getVariantStock = (variant: IProductVariant): number => {
-    const records = variant.inventories ?? variant.stocks ?? [];
-    if (records.length > 0) {
-      const relevant =
-        selectedBranchId === "ALL"
-          ? records
-          : records.filter((inv) => inv.branchId === selectedBranchId);
-      return relevant.reduce((sum, inv) => {
-        const available =
-          inv.availableQty ??
-          inv.availableStock ??
-          Number(inv.stockQty ?? inv.physicalStock ?? 0) -
-            Number(inv.reservedQty ?? inv.reservedStock ?? 0);
-        return sum + Number(available || 0);
-      }, 0);
-    }
+  const getVariantStock = useCallback(
+    (variant: IProductVariant): number => {
+      const records = variant.inventories ?? variant.stocks ?? [];
+      if (records.length > 0) {
+        const relevant =
+          selectedBranchId === "ALL"
+            ? records
+            : records.filter((inv) => inv.branchId === selectedBranchId);
+        return relevant.reduce((sum, inv) => {
+          const available =
+            inv.availableQty ??
+            inv.availableStock ??
+            Number(inv.stockQty ?? inv.physicalStock ?? 0) -
+              Number(inv.reservedQty ?? inv.reservedStock ?? 0);
+          return sum + Number(available || 0);
+        }, 0);
+      }
 
-    if (variant.id && initialInventory.length > 0) {
-      const matched = initialInventory.filter(
-        (inv) =>
-          inv.variantId === variant.id &&
-          (selectedBranchId === "ALL" || inv.branchId === selectedBranchId)
-      );
-      return matched.reduce((sum, inv) => {
-        const available =
-          inv.availableQty ??
-          inv.availableStock ??
-          Number(inv.stockQty ?? inv.physicalStock ?? 0) -
-            Number(inv.reservedQty ?? inv.reservedStock ?? 0);
-        return sum + Number(available || 0);
-      }, 0);
-    }
+      if (variant.id && initialInventory.length > 0) {
+        const matched = initialInventory.filter(
+          (inv) =>
+            inv.variantId === variant.id &&
+            (selectedBranchId === "ALL" || inv.branchId === selectedBranchId)
+        );
+        return matched.reduce((sum, inv) => {
+          const available =
+            inv.availableQty ??
+            inv.availableStock ??
+            Number(inv.stockQty ?? inv.physicalStock ?? 0) -
+              Number(inv.reservedQty ?? inv.reservedStock ?? 0);
+          return sum + Number(available || 0);
+        }, 0);
+      }
 
-    return 0;
-  };
+      return 0;
+    },
+    [initialInventory, selectedBranchId]
+  );
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -123,7 +154,8 @@ export function ProductsTable({
     try {
       const res = await deleteProductAction(deleteTarget.id);
       if (res.success) {
-        setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+        mutateProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+        invalidateCache("pos:products:");
         setDeleteTarget(null);
       }
     } finally {
@@ -131,7 +163,7 @@ export function ProductsTable({
     }
   };
 
-  const openPrintTagsSheet = (row: IProduct) => {
+  const openPrintTagsSheet = useCallback((row: IProduct) => {
     const first = row.variants?.[0];
     const color = first?.attributes?.color ?? first?.color ?? undefined;
     const tags: HangTagItem[] = (row.variants ?? []).map((v) => {
@@ -154,9 +186,10 @@ export function ProductsTable({
       color,
       tags,
     });
-  };
+  }, []);
 
-  const columns: IDataTableColumn<IProduct>[] = [
+  const columns: IDataTableColumn<IProduct>[] = useMemo(
+    () => [
     {
       header: "Garment",
       cell: (row) => {
@@ -166,16 +199,12 @@ export function ProductsTable({
         return (
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-              {thumb ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={thumb}
-                  alt={row.name}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <Package className="h-5 w-5 text-slate-400" />
-              )}
+              <ProductThumbnail
+                src={thumb}
+                alt={row.name}
+                size={44}
+                iconClassName="h-5 w-5 text-slate-400"
+              />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -353,7 +382,9 @@ export function ProductsTable({
         </div>
       ),
     },
-  ];
+  ],
+  [canManageProducts, canViewCost, getVariantStock, openPrintTagsSheet, selectedBranch]
+  );
 
   return (
     <div className="space-y-6">
@@ -422,16 +453,18 @@ export function ProductsTable({
         />
       )}
 
-      <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
-        title="Delete Garment"
-        description={`Delete "${deleteTarget?.name ?? ""}" and all size variants? This cannot be undone.`}
-        confirmLabel="Delete"
-        variant="danger"
-        isLoading={isDeleting}
-        onConfirm={handleConfirmDelete}
-        onClose={() => setDeleteTarget(null)}
-      />
+      {deleteTarget && (
+        <ConfirmModal
+          isOpen={Boolean(deleteTarget)}
+          title="Delete Garment"
+          description={`Delete "${deleteTarget.name}" and all size variants? This cannot be undone.`}
+          confirmLabel="Delete"
+          variant="danger"
+          isLoading={isDeleting}
+          onConfirm={handleConfirmDelete}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }
