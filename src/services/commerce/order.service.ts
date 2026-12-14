@@ -91,6 +91,7 @@ export interface IOrder {
 }
 
 export interface IPosCheckoutDto {
+  clientOrderId?: string;
   branchId: string;
   customerId?: string;
   customerPhone?: string;

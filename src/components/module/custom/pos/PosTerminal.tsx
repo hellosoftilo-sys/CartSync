@@ -23,6 +23,7 @@ import {
   Package,
   PauseCircle,
   Phone,
+  RefreshCw,
   Search,
   ShoppingCart,
   Store,
@@ -35,12 +36,26 @@ import { useBranch } from "../../../../context/BranchContext";
 import { useBarcodeScanner } from "../../../../hooks/useBarcodeScanner";
 import { useCachedData } from "../../../../hooks/useCachedData";
 import {
+  isNetworkOrTimeoutError,
+  useOfflinePosSync,
+} from "../../../../hooks/useOfflinePosSync";
+import {
   CACHE_KEYS,
   DEFAULT_STALE_TIMES,
   invalidateCache,
   seedCacheIfStale,
 } from "../../../../lib/client-cache";
 import { formatBdt } from "../../../../lib/formatters";
+import {
+  applyStockDeltasToProducts,
+  enqueueOfflineOrder,
+  generateClientOrderId,
+  generateOfflineReceiptNo,
+  getLocalStockDeltasMap,
+  getPosCatalog,
+  savePosCatalog,
+  upsertCachedCustomer,
+} from "../../../../lib/offline-pos-db";
 import {
   getProductsAction,
   lookupProductByCodeAction,
@@ -55,6 +70,7 @@ import {
   posCheckoutAction,
   type IOrder,
   type IPaymentDetailDto,
+  type IPosCheckoutDto,
   type PaymentMethod,
 } from "../../../../services/commerce/order.service";
 import {
@@ -105,6 +121,11 @@ const PettyCashExpenseModal = dynamic(
 const ShiftZReportPrint = dynamic(
   () =>
     import("../../../print/ShiftZReportPrint").then((m) => m.ShiftZReportPrint),
+  { ssr: false }
+);
+
+const OfflineQueueModal = dynamic(
+  () => import("./OfflineQueueModal").then((m) => m.OfflineQueueModal),
   { ssr: false }
 );
 
@@ -255,10 +276,38 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     initialData: initialProducts,
     staleTime: DEFAULT_STALE_TIMES.catalog,
     fetcher: async () => {
-      const res = await getProductsAction();
-      return res.success && Array.isArray(res.data) ? res.data : null;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return null;
+      }
+      try {
+        const res = await getProductsAction();
+        return res.success && Array.isArray(res.data) ? res.data : null;
+      } catch {
+        return null;
+      }
     },
   });
+
+  const [stockDeltas, setStockDeltas] = useState<Record<string, number>>({});
+  const [offlineQueueModalOpen, setOfflineQueueModalOpen] = useState(false);
+
+  const refreshLocalDeltas = useCallback(async () => {
+    if (!activeBranchId) {
+      setStockDeltas({});
+      return;
+    }
+    try {
+      const deltas = await getLocalStockDeltasMap(activeBranchId);
+      setStockDeltas(deltas);
+    } catch {
+      // Ignore IndexedDB read errors
+    }
+  }, [activeBranchId]);
+
+  const effectiveProducts = useMemo(
+    () => applyStockDeltasToProducts(products, activeBranchId, stockDeltas),
+    [products, activeBranchId, stockDeltas]
+  );
 
   // Seed master products cache & periodically sync stock deltas in background
   useEffect(() => {
@@ -346,6 +395,88 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     shiftToastTimerRef.current = setTimeout(() => setShiftToast(null), 3500);
   }, []);
 
+  const {
+    isOnline,
+    setIsOnline,
+    queuedOrders,
+    pendingCount,
+    failedCount,
+    totalQueuedCount,
+    isSyncing,
+    refreshQueue,
+    syncNow,
+    retryOrder,
+    discardOrder,
+  } = useOfflinePosSync({
+    onSynced: (syncedCount) => {
+      void refreshLocalDeltas();
+      void refreshProducts(true);
+      void refreshActiveShift(false);
+      invalidateCache("inventory:");
+      invalidateCache(CACHE_KEYS.orders);
+      invalidateCache("analytics:");
+      showShiftToast(
+        `${syncedCount} offline bill${syncedCount === 1 ? "" : "s"} synced to server.`
+      );
+    },
+    onSyncError: (msg) => {
+      showShiftToast(msg);
+    },
+  });
+
+  // Load local stock deltas and hydrate catalog from IndexedDB if needed
+  useEffect(() => {
+    let cancelled = false;
+    void getLocalStockDeltasMap(activeBranchId)
+      .then((deltas) => {
+        if (!cancelled) setStockDeltas(deltas);
+      })
+      .catch(() => {
+        // Ignore IndexedDB read errors
+      });
+
+    if (!activeBranchId) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (products.length > 0 && isOnline) {
+      void savePosCatalog({
+        branchId: activeBranchId,
+        products,
+        storeSettings: {
+          appName: siteConfig.appName,
+          tagline: siteConfig.tagline,
+          branchId: activeBranchId,
+          branchName: activeBranch?.name ?? "Main Branch",
+          branchCode: activeBranch?.code,
+          branchAddress: activeBranch?.address,
+          branchPhone: activeBranch?.phone,
+        },
+      });
+    } else if (products.length === 0) {
+      void getPosCatalog(activeBranchId).then((cached) => {
+        if (!cancelled && cached && cached.products.length > 0) {
+          mutateProducts(cached.products);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeBranchId,
+    activeBranch?.name,
+    activeBranch?.code,
+    activeBranch?.address,
+    activeBranch?.phone,
+    products,
+    isOnline,
+    mutateProducts,
+  ]);
+
   const refreshActiveShift = useCallback(
     async (autoPromptIfClosed = false) => {
       if (!activeBranchId) {
@@ -419,7 +550,8 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       exchangeModalOpen ||
       openRegisterModalOpen ||
       expenseModalOpen ||
-      closeShiftModalOpen
+      closeShiftModalOpen ||
+      offlineQueueModalOpen
   );
 
   const focusSearchInput = useCallback(() => {
@@ -505,7 +637,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       string,
       { product: IProduct; variant: IProductVariant }
     >();
-    for (const product of products) {
+    for (const product of effectiveProducts) {
       for (const variant of product.variants ?? []) {
         if (variant.barcode) {
           map.set(variant.barcode.trim().toLowerCase(), { product, variant });
@@ -516,7 +648,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       }
     }
     return map;
-  }, [products]);
+  }, [effectiveProducts]);
 
   const addItemToCart = useCallback(
     (item: Omit<CartItem, "quantity" | "discount">) => {
@@ -589,30 +721,36 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         return true;
       }
 
-      // 2. Fallback to backend barcode/SKU lookup only if missing from local cache
-      const res = await lookupProductByCodeAction(code, activeBranchId);
-      if (res.success && res.data) {
-        const scanned = res.data;
-        const price =
-          typeof scanned.discountPrice === "number" &&
-          scanned.discountPrice > 0 &&
-          scanned.discountPrice < scanned.sellingPrice
-            ? scanned.discountPrice
-            : scanned.sellingPrice;
-        const sizeAttr = scanned.attributes?.size;
-        const colorAttr = scanned.attributes?.color;
-        addItemToCart({
-          variantId: scanned.variantId ?? scanned.id ?? scanned.sku,
-          productId: scanned.productId,
-          productName: scanned.productName ?? scanned.name ?? scanned.sku,
-          sku: scanned.sku,
-          barcode: scanned.barcode ?? scanned.sku,
-          variantLabel: [sizeAttr, colorAttr].filter(Boolean).join(" / "),
-          unitPrice: price,
-          maxStock: scanned.availableStock,
-        });
-        void refreshProducts(true);
-        return true;
+      // 2. Fallback to backend barcode/SKU lookup only if online and missing from local cache
+      if (isOnline) {
+        try {
+          const res = await lookupProductByCodeAction(code, activeBranchId);
+          if (res.success && res.data) {
+            const scanned = res.data;
+            const price =
+              typeof scanned.discountPrice === "number" &&
+              scanned.discountPrice > 0 &&
+              scanned.discountPrice < scanned.sellingPrice
+                ? scanned.discountPrice
+                : scanned.sellingPrice;
+            const sizeAttr = scanned.attributes?.size;
+            const colorAttr = scanned.attributes?.color;
+            addItemToCart({
+              variantId: scanned.variantId ?? scanned.id ?? scanned.sku,
+              productId: scanned.productId,
+              productName: scanned.productName ?? scanned.name ?? scanned.sku,
+              sku: scanned.sku,
+              barcode: scanned.barcode ?? scanned.sku,
+              variantLabel: [sizeAttr, colorAttr].filter(Boolean).join(" / "),
+              unitPrice: price,
+              maxStock: scanned.availableStock,
+            });
+            void refreshProducts(true);
+            return true;
+          }
+        } catch {
+          // Offline or network timeout; fall through to local error
+        }
       }
 
       triggerScanError(`No product found matching barcode or SKU "${code}".`);
@@ -626,6 +764,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       focusSearchInput,
       getEffectivePrice,
       getVariantBranchStock,
+      isOnline,
       refreshProducts,
       triggerScanError,
     ]
@@ -672,18 +811,18 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
   const categories = useMemo(() => {
     const set = new Set<string>();
-    for (const p of products) {
+    for (const p of effectiveProducts) {
       const catName =
         typeof p.category === "string" ? p.category : p.category?.name;
       if (catName) set.add(catName);
     }
     return ["ALL", ...Array.from(set).sort()];
-  }, [products]);
+  }, [effectiveProducts]);
 
   // Pre-lowercased search index for < 10ms local filtering on every keystroke
   const searchableCatalog = useMemo(
     () =>
-      products.map((p) => {
+      effectiveProducts.map((p) => {
         const catName =
           typeof p.category === "string" ? p.category : p.category?.name ?? "";
         const brandName =
@@ -697,7 +836,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           searchText: `${p.name} ${brandName} ${variantTokens}`.toLowerCase(),
         };
       }),
-    [products]
+    [effectiveProducts]
   );
 
   const filteredProducts = useMemo(() => {
@@ -787,10 +926,33 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     if (!phone) return;
     setIsLookingUpCustomer(true);
     try {
-      const res = await lookupCustomerByPhoneAction(phone);
-      if (res.success && res.data) {
-        setFoundCustomer(res.data);
-        setCustomerName(res.data.name);
+      if (isOnline) {
+        const res = await lookupCustomerByPhoneAction(phone);
+        if (res.success && res.data) {
+          setFoundCustomer(res.data);
+          setCustomerName(res.data.name);
+          void upsertCachedCustomer(activeBranchId, res.data);
+          return;
+        }
+      }
+      const cached = await getPosCatalog(activeBranchId);
+      const localMatch = cached?.customers.find(
+        (c) => c.phone.trim() === phone
+      );
+      if (localMatch) {
+        setFoundCustomer(localMatch);
+        setCustomerName(localMatch.name);
+      } else {
+        setFoundCustomer(null);
+      }
+    } catch {
+      const cached = await getPosCatalog(activeBranchId);
+      const localMatch = cached?.customers.find(
+        (c) => c.phone.trim() === phone
+      );
+      if (localMatch) {
+        setFoundCustomer(localMatch);
+        setCustomerName(localMatch.name);
       } else {
         setFoundCustomer(null);
       }
@@ -915,28 +1077,118 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           : undefined;
     }
 
+    const clientOrderId = generateClientOrderId();
+    const checkoutPayload: IPosCheckoutDto = {
+      clientOrderId,
+      branchId: activeBranchId,
+      customerId: foundCustomer?.id || undefined,
+      customerName: customerName.trim() || undefined,
+      customerPhone: customerPhone.trim() || undefined,
+      items: cart.map((item) => ({
+        variantId: item.variantId,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        discount: item.discount || undefined,
+      })),
+      discountAmount: cartDiscountAmount || undefined,
+      paymentMethod: paymentMode,
+      paidAmount,
+      paymentDetails,
+    };
+
+    const completeOfflineSale = async () => {
+      const offlineReceiptNo = generateOfflineReceiptNo();
+      const nowIso = new Date().toISOString();
+      const cachedCatalog = await getPosCatalog(activeBranchId);
+      const storeSettings = cachedCatalog?.storeSettings;
+
+      const offlineOrder: IOrder = {
+        id: clientOrderId,
+        invoiceNumber: offlineReceiptNo,
+        branchId: activeBranchId,
+        branchName: activeBranch?.name ?? storeSettings?.branchName ?? "Main Branch",
+        branchCode: activeBranch?.code ?? storeSettings?.branchCode,
+        branchAddress: activeBranch?.address ?? storeSettings?.branchAddress,
+        branchPhone: activeBranch?.phone ?? storeSettings?.branchPhone,
+        channel: "POS",
+        status: "COMPLETED",
+        customerId: foundCustomer?.id ?? null,
+        customerName: customerName.trim() || null,
+        customerPhone: customerPhone.trim() || null,
+        cashierName: storeSettings?.cashierName ?? null,
+        items: cart.map((item, idx) => {
+          const parts = item.variantLabel.split(" / ");
+          return {
+            id: `${clientOrderId}_${idx}`,
+            variantId: item.variantId,
+            productName: item.productName,
+            sku: item.sku,
+            size: parts[0] || null,
+            color: parts[1] || null,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            discount: item.discount || 0,
+            totalPrice: Math.max(0, item.unitPrice * item.quantity - (item.discount || 0)),
+          };
+        }),
+        subtotal,
+        discountAmount: cartDiscountAmount,
+        grandTotal,
+        paidAmount,
+        changeAmount: cashReturn,
+        dueAmount: paymentMode === "DUE" ? grandTotal : 0,
+        paymentMethod: paymentMode,
+        payments: (paymentDetails ?? []).map((p) => ({
+          method: p.method,
+          amount: p.amount,
+        })),
+        note: "OFFLINE RECEIPT",
+        createdAt: nowIso,
+      };
+
+      await enqueueOfflineOrder({
+        clientOrderId,
+        offlineReceiptNo,
+        payload: checkoutPayload,
+        localCreatedAt: nowIso,
+        status: "PENDING",
+        receiptOrder: offlineOrder,
+      });
+
+      await refreshLocalDeltas();
+      await refreshQueue();
+
+      setPaymentModalOpen(false);
+      setCompletedOrder(offlineOrder);
+      setCart([]);
+      setCustomerPhone("");
+      setCustomerName("");
+      setFoundCustomer(null);
+      setDiscountValue("");
+      setCashTendered("");
+      showShiftToast("Saved offline — receipt printed & queued for auto-sync.");
+    };
+
     setIsCheckingOut(true);
     setCheckoutError(null);
     try {
-      const res = await posCheckoutAction({
-        branchId: activeBranchId,
-        customerId: foundCustomer?.id || undefined,
-        customerName: customerName.trim() || undefined,
-        customerPhone: customerPhone.trim() || undefined,
-        items: cart.map((item) => ({
-          variantId: item.variantId,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          discount: item.discount || undefined,
-        })),
-        discountAmount: cartDiscountAmount || undefined,
-        paymentMethod: paymentMode,
-        paidAmount,
-        paymentDetails,
-      });
+      if (!isOnline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        setIsOnline(false);
+        await completeOfflineSale();
+        return;
+      }
+
+      const res = await posCheckoutAction(checkoutPayload);
 
       if (!res.success || !res.data) {
-        setCheckoutError(res.message || "Checkout failed.");
+        const status = res.statusCode ?? 0;
+        const isValidationError = status >= 400 && status < 500;
+        if (isValidationError) {
+          setCheckoutError(res.message || "Checkout failed.");
+          return;
+        }
+        // Network / 5xx / 503 unreachable fallback
+        await completeOfflineSale();
         return;
       }
 
@@ -996,6 +1248,17 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       invalidateCache("inventory:");
       invalidateCache(CACHE_KEYS.orders);
       invalidateCache("analytics:");
+    } catch (err) {
+      if (isNetworkOrTimeoutError(err)) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setIsOnline(false);
+        }
+        await completeOfflineSale();
+        return;
+      }
+      setCheckoutError(
+        err instanceof Error ? err.message : "Checkout failed unexpectedly."
+      );
     } finally {
       setIsCheckingOut(false);
     }
@@ -1030,6 +1293,49 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {/* Online / Offline & Queue Status Pill */}
+          <div className="flex items-center gap-1.5">
+            {isOnline ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="hidden sm:inline">
+                  {totalQueuedCount === 0 ? "Online • Synced" : "Online"}
+                </span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+                <span>Offline Mode</span>
+              </span>
+            )}
+
+            {totalQueuedCount > 0 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setOfflineQueueModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-violet-300 bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 transition-colors hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-300 dark:hover:bg-violet-950"
+                >
+                  <span>
+                    {pendingCount} Offline Bills Queued
+                    {failedCount > 0 ? ` (${failedCount} Failed)` : ""}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!isOnline || isSyncing}
+                  onClick={() => void syncNow({ includeFailed: true })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${isSyncing ? "animate-spin" : ""}`}
+                  />
+                  <span>{isSyncing ? "Syncing" : "Sync Now"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Live Cash Register Status Pill */}
           {isLoadingShift && !activeShift ? (
             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
@@ -1704,7 +2010,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         <ExchangeReturnModal
           isOpen={exchangeModalOpen}
           onClose={() => setExchangeModalOpen(false)}
-          products={products}
+          products={effectiveProducts}
           onExchangeSuccess={() => {
             void refreshProducts(true);
             void refreshActiveShift(false);
@@ -1772,6 +2078,23 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
       {/* 80mm Thermal Z-Report Portal */}
       {zReportShift && <ShiftZReportPrint shift={zReportShift} />}
+
+      {/* Offline Bills Queue Drawer / Modal */}
+      {offlineQueueModalOpen && (
+        <OfflineQueueModal
+          isOpen={offlineQueueModalOpen}
+          isOnline={isOnline}
+          isSyncing={isSyncing}
+          queuedOrders={queuedOrders}
+          onClose={() => setOfflineQueueModalOpen(false)}
+          onSyncAll={() => void syncNow({ includeFailed: true })}
+          onRetryOrder={(clientOrderId) => void retryOrder(clientOrderId)}
+          onDiscardOrder={(clientOrderId) => {
+            void discardOrder(clientOrderId).then(() => refreshLocalDeltas());
+          }}
+          onPrintReceipt={(order) => setCompletedOrder(order)}
+        />
+      )}
 
       {/* Floating Shift Action Toast */}
       {shiftToast && (

@@ -106,6 +106,11 @@ export function ThermalReceiptModal({
             ONLINE ORDER PACKING SLIP
           </p>
         )}
+        {activeOrder.invoiceNumber?.startsWith("OFF-") && (
+          <p className="mt-1 inline-block rounded border border-slate-900 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">
+            OFFLINE RECEIPT
+          </p>
+        )}
       </div>
 
       {/* Invoice Meta */}

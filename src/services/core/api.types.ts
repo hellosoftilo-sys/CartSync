@@ -8,6 +8,7 @@ export interface IPaginationMeta {
 export interface IApiResponse<T = unknown> {
   success: boolean;
   message: string;
+  statusCode?: number;
   data?: T;
   meta?: IPaginationMeta;
 }
@@ -25,6 +26,7 @@ export const parseApiResponse = async <T = unknown>(
         json.message ??
         json.error ??
         (response.ok ? "Success" : `Request failed (${response.status})`),
+      statusCode: response.status,
       data: json.data,
       meta: json.meta,
     };
@@ -34,6 +36,7 @@ export const parseApiResponse = async <T = unknown>(
       message: response.ok
         ? "Success"
         : `Request failed with status ${response.status}`,
+      statusCode: response.status,
     };
   }
 };
