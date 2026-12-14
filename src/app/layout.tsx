@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import type { CSSProperties } from "react";
 import { ThemeProvider } from "../components/shared/ThemeProvider";
+import { ServiceWorkerRegistrar } from "../components/ServiceWorkerRegistrar";
 import { siteConfig } from "../config/site.config";
 import "./globals.css";
 
@@ -27,6 +28,7 @@ export const metadata: Metadata = {
   icons: {
     icon: siteConfig.faviconUrl,
   },
+  manifest: "/manifest.json",
   robots: isPublic
     ? { index: true, follow: true }
     : { index: false, follow: false, nocache: true },
@@ -59,6 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
+        <ServiceWorkerRegistrar />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>

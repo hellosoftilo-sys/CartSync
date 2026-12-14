@@ -1,0 +1,24 @@
+{
+  "name": "CartSync POS",
+  "short_name": "CartSync POS",
+  "description": "One Stock. Every Channel. — Retail POS, Size-Matrix Inventory & Storefront Platform.",
+  "start_url": "/pos",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "any",
+      "type": "image/x-icon"
+    }
+  ]
+}
