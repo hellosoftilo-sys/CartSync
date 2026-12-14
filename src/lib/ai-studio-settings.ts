@@ -245,3 +245,58 @@ export function dataUrlToFile(dataUrl: string, filename: string): File {
   }
   return new File([bytes], filename, { type: mime });
 }
+
+const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024; // Keep safely below Next.js 4mb / Vercel 4.5mb limit
+
+/**
+ * Validates an image File and compresses/resizes it if it exceeds the safe
+ * serverless upload threshold (3.5 MB).
+ */
+export async function prepareImageForUpload(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name)) {
+    throw new Error("Please select a valid image file (PNG, JPG, or WebP).");
+  }
+
+  if (file.size <= MAX_UPLOAD_BYTES) {
+    return file;
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read image file."));
+    reader.onload = () => {
+      if (typeof reader.result === "string" && reader.result) {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Empty image file."));
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+
+  const img = await loadImageElement(dataUrl);
+  const maxDim = 1600;
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  const width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+  const height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return file;
+
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "product-image";
+  for (const quality of [0.88, 0.72]) {
+    const compressedUrl = canvas.toDataURL("image/jpeg", quality);
+    const compressedFile = dataUrlToFile(compressedUrl, `${baseName}.jpg`);
+    if (compressedFile.size <= MAX_UPLOAD_BYTES) {
+      return compressedFile;
+    }
+  }
+
+  const fallbackUrl = canvas.toDataURL("image/jpeg", 0.6);
+  return dataUrlToFile(fallbackUrl, `${baseName}.jpg`);
+}

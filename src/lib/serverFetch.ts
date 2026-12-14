@@ -50,6 +50,10 @@ const serverFetchHelper = async (
   }
 
   const requestHeaders = new Headers(headers);
+  if (restOptions.body instanceof FormData) {
+    // Let fetch generate the multipart boundary automatically
+    requestHeaders.delete("Content-Type");
+  }
   const authCookieHeader = buildAuthCookieHeader(accessToken, refreshToken);
   if (authCookieHeader) {
     requestHeaders.set("Cookie", authCookieHeader);

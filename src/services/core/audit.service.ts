@@ -17,7 +17,7 @@ export const getAuditLogs = async (
     method: params.method || undefined,
   });
 
-  const endpoint = qs ? `/api/v1/audit-logs?${qs}` : "/api/v1/audit-logs";
+  const endpoint = qs ? `/audit-logs?${qs}` : "/audit-logs";
   const res = await serverFetch.get(endpoint);
   return parseApiResponse<IAuditLog[]>(res);
 };

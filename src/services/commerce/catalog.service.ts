@@ -268,11 +268,172 @@ export const createBrandAction = async (payload: {
   return parseApiResponse<IBrand>(res);
 };
 
+export interface IMediaUploadResult {
+  url: string;
+  key?: string;
+  provider?: "cloudinary" | "imagekit" | "cloudflare_r2" | "imgbb" | string;
+  originalName?: string;
+  mimeType?: string;
+  size?: number;
+  folder?: string;
+}
+
+const VALID_FOLDER_REGEX = /^[a-zA-Z0-9_-]{1,50}$/;
+
+function sanitizeMediaFolder(
+  rawFolder: FormDataEntryValue | string | null | undefined,
+  fallback = "products"
+): string {
+  if (typeof rawFolder !== "string") return fallback;
+  const trimmed = rawFolder.trim();
+  if (!trimmed) return fallback;
+  if (VALID_FOLDER_REGEX.test(trimmed)) return trimmed;
+  const sanitized = trimmed
+    .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 50);
+  return VALID_FOLDER_REGEX.test(sanitized) ? sanitized : fallback;
+}
+
 export const uploadMediaAction = async (
+  formData: FormData,
+  folder = "products"
+): Promise<IApiResponse<IMediaUploadResult>> => {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return {
+      success: false,
+      message: "No image file provided.",
+      statusCode: 400,
+    };
+  }
+
+  const targetFolder = sanitizeMediaFolder(
+    formData.get("folder") ?? folder,
+    "products"
+  );
+  const outgoing = new FormData();
+  outgoing.append("file", file);
+  outgoing.append("folder", targetFolder);
+
+  const res = await serverFetch.post(
+    `/media/upload?folder=${encodeURIComponent(targetFolder)}`,
+    { body: outgoing }
+  );
+  return parseApiResponse<IMediaUploadResult>(res);
+};
+
+export const uploadManyMediaAction = async (
+  formData: FormData,
+  folder = "products"
+): Promise<IApiResponse<IMediaUploadResult[]>> => {
+  const rawEntries = formData.getAll("files");
+  const fallbackEntries = rawEntries.length > 0 ? rawEntries : formData.getAll("file");
+  const files = fallbackEntries.filter(
+    (entry): entry is File => entry instanceof File && entry.size > 0
+  );
+
+  if (files.length === 0) {
+    return {
+      success: false,
+      message: "No image files provided.",
+      statusCode: 400,
+    };
+  }
+  if (files.length > 10) {
+    return {
+      success: false,
+      message: "You can upload at most 10 files at a time.",
+      statusCode: 400,
+    };
+  }
+
+  const targetFolder = sanitizeMediaFolder(
+    formData.get("folder") ?? folder,
+    "products"
+  );
+  const outgoing = new FormData();
+  for (const file of files) {
+    outgoing.append("files", file);
+  }
+  outgoing.append("folder", targetFolder);
+
+  const res = await serverFetch.post(
+    `/media/upload-many?folder=${encodeURIComponent(targetFolder)}`,
+    { body: outgoing }
+  );
+  return parseApiResponse<IMediaUploadResult[]>(res);
+};
+
+export const aiEnhanceProductImageAction = async (
   formData: FormData
-): Promise<IApiResponse<{ url: string }>> => {
-  const res = await serverFetch.post("/media/upload", {
-    body: formData,
+): Promise<IApiResponse<{ enhancedUrl: string }>> => {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return {
+      success: false,
+      message: "No image file provided for AI enhancement.",
+      statusCode: 400,
+    };
+  }
+
+  const outgoing = new FormData();
+  outgoing.append("file", file);
+
+  const res = await serverFetch.post("/products/ai-enhance-image", {
+    body: outgoing,
   });
-  return parseApiResponse<{ url: string }>(res);
+  return parseApiResponse<{ enhancedUrl: string }>(res);
+};
+
+export const aiEnhanceProductImageFromUrlAction = async (
+  imageUrl: string
+): Promise<IApiResponse<{ enhancedUrl: string }>> => {
+  const trimmed = imageUrl.trim();
+  if (!trimmed) {
+    return {
+      success: false,
+      message: "Image URL is required for AI enhancement.",
+      statusCode: 400,
+    };
+  }
+
+  try {
+    const fetched = await fetch(trimmed, { cache: "no-store" });
+    if (!fetched.ok) {
+      return {
+        success: false,
+        message: `Could not fetch source image (HTTP ${fetched.status}).`,
+        statusCode: fetched.status,
+      };
+    }
+
+    const contentType =
+      fetched.headers.get("content-type")?.split(";")[0].trim() || "image/jpeg";
+    const ext = contentType.includes("png")
+      ? "png"
+      : contentType.includes("webp")
+        ? "webp"
+        : "jpg";
+    const buffer = await fetched.arrayBuffer();
+    const file = new File([buffer], `product-image.${ext}`, {
+      type: contentType,
+    });
+
+    const outgoing = new FormData();
+    outgoing.append("file", file);
+    const res = await serverFetch.post("/products/ai-enhance-image", {
+      body: outgoing,
+    });
+    return parseApiResponse<{ enhancedUrl: string }>(res);
+  } catch (err) {
+    return {
+      success: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : "Failed to fetch image for AI enhancement.",
+      statusCode: 500,
+    };
+  }
 };

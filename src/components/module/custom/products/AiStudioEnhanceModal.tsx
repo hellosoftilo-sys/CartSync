@@ -16,10 +16,15 @@ import {
   applyStoreLogoWatermark,
   dataUrlToFile,
   getBackdropOption,
+  prepareImageForUpload,
   type AiStudioSettings,
   type StudioBackdropId,
 } from "../../../../lib/ai-studio-settings";
-import { uploadMediaAction } from "../../../../services/commerce/catalog.service";
+import {
+  aiEnhanceProductImageAction,
+  aiEnhanceProductImageFromUrlAction,
+  uploadMediaAction,
+} from "../../../../services/commerce/catalog.service";
 
 export interface AiStudioEnhanceModalProps {
   isOpen: boolean;
@@ -51,44 +56,75 @@ export function AiStudioEnhanceModal({
 
   const runEnhancement = useCallback(
     async (backdrop: StudioBackdropId) => {
-      if (!rawImageUrl || !settings.apiKey.trim()) return;
+      if (!rawImageUrl) return;
       setIsGenerating(true);
       setError(null);
       setWatermarkApplied(false);
 
       try {
-        const res = await fetch("/api/ai-studio/enhance", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            imageSource: rawImageUrl,
-            provider: settings.provider,
-            apiKey: settings.apiKey,
-            backdropStyle: backdrop,
-            productName,
-            color,
-          }),
-        });
+        let finalImage: string;
 
-        const payload = (await res.json().catch(() => null)) as {
-          success?: boolean;
-          message?: string;
-          data?: { enhancedDataUrl?: string };
-        } | null;
+        if (settings.apiKey.trim()) {
+          const res = await fetch("/api/ai-studio/enhance", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              imageSource: rawImageUrl,
+              provider: settings.provider,
+              apiKey: settings.apiKey,
+              backdropStyle: backdrop,
+              productName,
+              color,
+            }),
+          });
 
-        if (!res.ok || !payload?.success || !payload.data?.enhancedDataUrl) {
-          throw new Error(
-            payload?.message || "Failed to generate AI studio image."
-          );
+          const payload = (await res.json().catch(() => null)) as {
+            success?: boolean;
+            message?: string;
+            data?: { enhancedDataUrl?: string };
+          } | null;
+
+          if (!res.ok || !payload?.success || !payload.data?.enhancedDataUrl) {
+            throw new Error(
+              payload?.message || "Failed to generate AI studio image."
+            );
+          }
+
+          finalImage = payload.data.enhancedDataUrl;
+        } else {
+          const backendRes = rawImageUrl.startsWith("data:")
+            ? await (async () => {
+                const rawFile = dataUrlToFile(
+                  rawImageUrl,
+                  `garment-${Date.now()}.png`
+                );
+                const readyFile = await prepareImageForUpload(rawFile);
+                const formData = new FormData();
+                formData.append("file", readyFile);
+                return aiEnhanceProductImageAction(formData);
+              })()
+            : await aiEnhanceProductImageFromUrlAction(rawImageUrl);
+
+          if (!backendRes.success || !backendRes.data?.enhancedUrl) {
+            throw new Error(
+              backendRes.message || "Failed to enhance product image."
+            );
+          }
+
+          finalImage = backendRes.data.enhancedUrl;
         }
 
-        let finalImage = payload.data.enhancedDataUrl;
         if (settings.autoWatermark && settings.storeLogoDataUrl) {
-          finalImage = await applyStoreLogoWatermark(
-            finalImage,
-            settings.storeLogoDataUrl
-          );
-          setWatermarkApplied(true);
+          try {
+            finalImage = await applyStoreLogoWatermark(
+              finalImage,
+              settings.storeLogoDataUrl
+            );
+            setWatermarkApplied(true);
+          } catch {
+            // Remote image without CORS headers cannot be drawn onto Canvas;
+            // keep the hosted enhancedUrl intact.
+          }
         }
 
         setEnhancedImageUrl(finalImage);
@@ -128,30 +164,47 @@ export function AiStudioEnhanceModal({
     setIsApplying(true);
     setError(null);
     try {
-      const file = dataUrlToFile(
+      if (!enhancedImageUrl.startsWith("data:")) {
+        onApply(enhancedImageUrl);
+        onClose();
+        return;
+      }
+
+      const rawFile = dataUrlToFile(
         enhancedImageUrl,
         `studio-garment-${Date.now()}.png`
       );
+      const readyFile = await prepareImageForUpload(rawFile);
       const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await uploadMediaAction(formData);
+      formData.append("file", readyFile);
+      formData.append("folder", "products");
+      const uploadRes = await uploadMediaAction(formData, "products");
       if (uploadRes.success && uploadRes.data?.url) {
         onApply(uploadRes.data.url);
+        onClose();
       } else {
-        onApply(enhancedImageUrl);
+        setError(
+          uploadRes.message ||
+            "Failed to upload enhanced image. Please try again."
+        );
       }
-      onClose();
-    } catch {
-      onApply(enhancedImageUrl);
-      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to upload enhanced image. Please try again."
+      );
     } finally {
       setIsApplying(false);
     }
   };
 
   const activeBackdrop = getBackdropOption(selectedBackdrop);
-  const providerLabel =
-    settings.provider === "openai" ? "OpenAI" : "Google Gemini";
+  const providerLabel = !settings.apiKey.trim()
+    ? "CartSync AI Studio"
+    : settings.provider === "openai"
+      ? "OpenAI"
+      : "Google Gemini";
 
   return (
     <div

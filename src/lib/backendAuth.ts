@@ -23,9 +23,18 @@ export const buildBackendUrl = (endpoint: string): string | null => {
     const normalizedBase = BACKEND_URL.endsWith("/")
       ? BACKEND_URL
       : `${BACKEND_URL}/`;
-    const normalizedEndpoint = endpoint.startsWith("/")
+    let normalizedEndpoint = endpoint.startsWith("/")
       ? endpoint.slice(1)
       : endpoint;
+
+    // Prevent duplicate `/api/v1/api/v1/...` when callers include the version prefix.
+    if (normalizedBase.endsWith("/api/v1/")) {
+      if (normalizedEndpoint.startsWith("api/v1/")) {
+        normalizedEndpoint = normalizedEndpoint.slice("api/v1/".length);
+      } else if (normalizedEndpoint === "api/v1") {
+        normalizedEndpoint = "";
+      }
+    }
 
     return new URL(normalizedEndpoint, normalizedBase).toString();
   } catch {
