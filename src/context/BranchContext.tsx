@@ -17,6 +17,11 @@ import {
   seedCacheIfStale,
   setCachedData,
 } from "../lib/client-cache";
+import {
+  getCachedBranches,
+  saveCachedBranches,
+  savePosSessionState,
+} from "../lib/offline-pos-db";
 import { siteConfig } from "../config/site.config";
 import {
   getBranchesAction,
@@ -90,7 +95,23 @@ export function BranchProvider({
         initialBranches,
         DEFAULT_STALE_TIMES.master
       );
+      void saveCachedBranches(initialBranches);
+      return;
     }
+
+    let cancelled = false;
+    void getCachedBranches().then((cachedBranches) => {
+      if (cancelled || cachedBranches.length === 0) return;
+      setCachedData(
+        CACHE_KEYS.branches,
+        cachedBranches,
+        DEFAULT_STALE_TIMES.master
+      );
+      setBranches((prev) => (prev.length > 0 ? prev : cachedBranches));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [initialBranches]);
   const [isLoadingBranches, setIsLoadingBranches] = useState(false);
 
@@ -123,6 +144,7 @@ export function BranchProvider({
       if (fresh) {
         setCachedData(CACHE_KEYS.branches, fresh, DEFAULT_STALE_TIMES.master);
         setBranches(fresh);
+        void saveCachedBranches(fresh);
       }
     } finally {
       setIsLoadingBranches(false);
@@ -135,6 +157,9 @@ export function BranchProvider({
       try {
         localStorage.setItem(BRANCH_STORAGE_KEY, branchId);
         window.dispatchEvent(new Event(BRANCH_STORAGE_EVENT));
+        if (branchId && branchId !== "ALL") {
+          void savePosSessionState({ activeBranchId: branchId });
+        }
       } catch {
         // Ignore storage quota errors
       }

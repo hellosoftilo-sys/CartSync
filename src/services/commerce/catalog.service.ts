@@ -32,6 +32,11 @@ export interface IVariantBranchStock {
   availableStock?: number;
 }
 
+export interface IVariantBranchInventory {
+  branchId: string;
+  stockQty: number;
+}
+
 export interface IProductVariant {
   id?: string;
   name?: string | null;
@@ -45,6 +50,9 @@ export interface IProductVariant {
   color?: string | null;
   inventories?: IVariantBranchStock[];
   stocks?: IVariantBranchStock[];
+  branchInventory?: IVariantBranchInventory[];
+  stockQty?: number;
+  totalStock?: number;
 }
 
 export interface IProduct {

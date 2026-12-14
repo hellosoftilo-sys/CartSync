@@ -51,9 +51,16 @@ import {
   enqueueOfflineOrder,
   generateClientOrderId,
   generateOfflineReceiptNo,
+  getCachedBranches,
   getLocalStockDeltasMap,
   getPosCatalog,
+  getPosSessionState,
+  getStoredActiveBranchId,
+  getVariantStockForBranch,
+  saveCachedBranches,
   savePosCatalog,
+  savePosSessionState,
+  setStoredActiveBranchId,
   upsertCachedCustomer,
 } from "../../../../lib/offline-pos-db";
 import {
@@ -243,6 +250,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     isBranchLocked,
     branches,
     selectedBranch,
+    refreshBranches,
   } = useBranch();
   const { hasPermission } = usePermission();
   const canApplyDiscount = hasPermission("pos.apply_discount");
@@ -254,10 +262,19 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     hasPermission("users.manage") ||
     hasPermission("settings.manage");
 
+  const [offlineSessionBranchId, setOfflineSessionBranchId] = useState<string>(
+    () => getStoredActiveBranchId()
+  );
+
   const activeBranchId = useMemo(() => {
     if (selectedBranchId !== "ALL") return selectedBranchId;
-    return branches.find((b) => b.type === "STORE")?.id ?? branches[0]?.id ?? "";
-  }, [selectedBranchId, branches]);
+    const defaultBranchId =
+      branches.find((b) => b.type === "STORE" && b.isActive !== false)?.id ??
+      branches.find((b) => b.type === "STORE")?.id ??
+      branches[0]?.id ??
+      "";
+    return defaultBranchId || offlineSessionBranchId;
+  }, [selectedBranchId, branches, offlineSessionBranchId]);
 
   const activeBranch = useMemo(
     () => selectedBranch ?? branches.find((b) => b.id === activeBranchId) ?? null,
@@ -280,7 +297,9 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         return null;
       }
       try {
-        const res = await getProductsAction();
+        const res = await getProductsAction(
+          activeBranchId ? { branchId: activeBranchId } : undefined
+        );
         return res.success && Array.isArray(res.data) ? res.data : null;
       } catch {
         return null;
@@ -424,7 +443,38 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     },
   });
 
-  // Load local stock deltas and hydrate catalog from IndexedDB if needed
+  // Hydrate offline session state (activeBranchId & register) on mount
+  useEffect(() => {
+    let cancelled = false;
+    void getPosSessionState()
+      .then((session) => {
+        if (cancelled || !session) return;
+        if (session.activeBranchId && session.activeBranchId !== "ALL") {
+          setOfflineSessionBranchId(session.activeBranchId);
+          setStoredActiveBranchId(session.activeBranchId);
+        }
+        if (session.activeShift) {
+          setActiveShift((prev) => prev ?? session.activeShift ?? null);
+        }
+      })
+      .catch(() => {
+        // Ignore IndexedDB errors on mount
+      });
+
+    if (isOnline && branches.length === 0) {
+      void refreshBranches();
+    } else if (branches.length > 0) {
+      void saveCachedBranches(branches);
+    } else {
+      void getCachedBranches().catch(() => []);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, branches, refreshBranches]);
+
+  // Persist activeBranchId & load local stock deltas and hydrate catalog from IndexedDB
   useEffect(() => {
     let cancelled = false;
     void getLocalStockDeltasMap(activeBranchId)
@@ -441,6 +491,9 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       };
     }
 
+    setStoredActiveBranchId(activeBranchId);
+    void savePosSessionState({ activeBranchId });
+
     if (products.length > 0 && isOnline) {
       void savePosCatalog({
         branchId: activeBranchId,
@@ -455,7 +508,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           branchPhone: activeBranch?.phone,
         },
       });
-    } else if (products.length === 0) {
+    } else if (!isOnline || products.length === 0) {
       void getPosCatalog(activeBranchId).then((cached) => {
         if (!cancelled && cached && cached.products.length > 0) {
           mutateProducts(cached.products);
@@ -483,45 +536,103 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         setActiveShift(null);
         return;
       }
+
+      if (!isOnline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        const session = await getPosSessionState().catch(() => null);
+        if (
+          session?.activeShift &&
+          (!session.activeBranchId || session.activeBranchId === activeBranchId)
+        ) {
+          setActiveShift(session.activeShift);
+        }
+        return;
+      }
+
       setIsLoadingShift(true);
       try {
         const res = await getActiveShift(activeBranchId);
-        const shift = res.success ? (res.data ?? null) : null;
-        setActiveShift(shift);
+        if (res.success) {
+          const shift = res.data ?? null;
+          setActiveShift(shift);
+          void savePosSessionState({
+            activeBranchId,
+            activeShift: shift,
+            registerOpen: Boolean(shift),
+          });
+          if (
+            autoPromptIfClosed &&
+            !shift &&
+            !skippedBranchesRef.current.has(activeBranchId)
+          ) {
+            setOpenRegisterModalOpen(true);
+          }
+        } else {
+          const session = await getPosSessionState().catch(() => null);
+          if (
+            session?.activeShift &&
+            (!session.activeBranchId || session.activeBranchId === activeBranchId)
+          ) {
+            setActiveShift(session.activeShift);
+          }
+        }
+      } catch {
+        const session = await getPosSessionState().catch(() => null);
         if (
-          autoPromptIfClosed &&
-          res.success &&
-          !shift &&
-          !skippedBranchesRef.current.has(activeBranchId)
+          session?.activeShift &&
+          (!session.activeBranchId || session.activeBranchId === activeBranchId)
         ) {
-          setOpenRegisterModalOpen(true);
+          setActiveShift(session.activeShift);
         }
       } finally {
         setIsLoadingShift(false);
       }
     },
-    [activeBranchId]
+    [activeBranchId, isOnline]
   );
 
   useEffect(() => {
     if (!activeBranchId) return;
     let cancelled = false;
-    void getActiveShift(activeBranchId).then((res) => {
-      if (cancelled) return;
-      const shift = res.success ? (res.data ?? null) : null;
-      setActiveShift(shift);
+
+    const hydrateAndFetchShift = async () => {
+      const session = await getPosSessionState().catch(() => null);
       if (
-        res.success &&
-        !shift &&
-        !skippedBranchesRef.current.has(activeBranchId)
+        !cancelled &&
+        session?.activeShift &&
+        (!session.activeBranchId || session.activeBranchId === activeBranchId)
       ) {
-        setOpenRegisterModalOpen(true);
+        setActiveShift(session.activeShift);
       }
-    });
+
+      if (!isOnline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        return;
+      }
+
+      try {
+        const res = await getActiveShift(activeBranchId);
+        if (cancelled) return;
+        if (res.success) {
+          const shift = res.data ?? null;
+          setActiveShift(shift);
+          void savePosSessionState({
+            activeBranchId,
+            activeShift: shift,
+            registerOpen: Boolean(shift),
+          });
+          if (!shift && !skippedBranchesRef.current.has(activeBranchId)) {
+            setOpenRegisterModalOpen(true);
+          }
+        }
+      } catch {
+        // Keep hydrated offline shift state if network fails
+      }
+    };
+
+    void hydrateAndFetchShift();
     return () => {
       cancelled = true;
     };
-  }, [activeBranchId]);
+  }, [activeBranchId, isOnline]);
 
   useEffect(() => {
     if (!zReportShift) return;
@@ -596,28 +707,9 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   }, []);
 
   const getVariantBranchStock = useCallback(
-    (variant: IProductVariant): number => {
-      const stocks = variant.inventories ?? variant.stocks ?? [];
-      if (!activeBranchId) {
-        return stocks.reduce((sum, st) => {
-          const available =
-            st.availableQty ??
-            st.availableStock ??
-            Number(st.stockQty ?? st.physicalStock ?? 0) -
-              Number(st.reservedQty ?? st.reservedStock ?? 0);
-          return sum + Number(available || 0);
-        }, 0);
-      }
-      const match = stocks.find((st) => st.branchId === activeBranchId);
-      if (!match) return 0;
-      const available =
-        match.availableQty ??
-        match.availableStock ??
-        Number(match.stockQty ?? match.physicalStock ?? 0) -
-          Number(match.reservedQty ?? match.reservedStock ?? 0);
-      return Number(available || 0);
-    },
-    [activeBranchId]
+    (variant: IProductVariant): number =>
+      getVariantStockForBranch(variant, activeBranchId, stockDeltas),
+    [activeBranchId, stockDeltas]
   );
 
   const getEffectivePrice = useCallback((variant: IProductVariant): number => {
@@ -637,7 +729,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       string,
       { product: IProduct; variant: IProductVariant }
     >();
-    for (const product of effectiveProducts) {
+    for (const product of products) {
       for (const variant of product.variants ?? []) {
         if (variant.barcode) {
           map.set(variant.barcode.trim().toLowerCase(), { product, variant });
@@ -648,7 +740,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       }
     }
     return map;
-  }, [effectiveProducts]);
+  }, [products]);
 
   const addItemToCart = useCallback(
     (item: Omit<CartItem, "quantity" | "discount">) => {
@@ -811,18 +903,18 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
   const categories = useMemo(() => {
     const set = new Set<string>();
-    for (const p of effectiveProducts) {
+    for (const p of products) {
       const catName =
         typeof p.category === "string" ? p.category : p.category?.name;
       if (catName) set.add(catName);
     }
     return ["ALL", ...Array.from(set).sort()];
-  }, [effectiveProducts]);
+  }, [products]);
 
   // Pre-lowercased search index for < 10ms local filtering on every keystroke
   const searchableCatalog = useMemo(
     () =>
-      effectiveProducts.map((p) => {
+      products.map((p) => {
         const catName =
           typeof p.category === "string" ? p.category : p.category?.name ?? "";
         const brandName =
@@ -836,7 +928,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           searchText: `${p.name} ${brandName} ${variantTokens}`.toLowerCase(),
         };
       }),
-    [effectiveProducts]
+    [products]
   );
 
   const filteredProducts = useMemo(() => {
@@ -2036,6 +2128,11 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           onSuccess={(shift) => {
             if (activeBranchId) {
               skippedBranchesRef.current.delete(activeBranchId);
+              void savePosSessionState({
+                activeBranchId,
+                activeShift: shift,
+                registerOpen: true,
+              });
             }
             setActiveShift(shift);
             setOpenRegisterModalOpen(false);
@@ -2069,6 +2166,13 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           onSuccess={(closedShift) => {
             setCloseShiftModalOpen(false);
             setActiveShift(null);
+            if (activeBranchId) {
+              void savePosSessionState({
+                activeBranchId,
+                activeShift: null,
+                registerOpen: false,
+              });
+            }
             setCompletedOrder(null);
             setZReportShift(closedShift);
             showShiftToast("Shift closed. Printing 80mm Z-Report...");

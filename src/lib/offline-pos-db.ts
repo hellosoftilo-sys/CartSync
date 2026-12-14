@@ -1,13 +1,24 @@
-import type { IProduct, IProductVariant } from "../services/commerce/catalog.service";
+import type { ICashShift } from "../services/cash-shifts.service";
+import type { IBranch } from "../services/commerce/branch.service";
+import type {
+  IProduct,
+  IProductVariant,
+  IVariantBranchInventory,
+} from "../services/commerce/catalog.service";
 import type { ICustomer } from "../services/commerce/customer.service";
 import type { IOrder, IPosCheckoutDto } from "../services/commerce/order.service";
 
 const DB_NAME = "cartsync_offline_pos";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORE_POS_CATALOG = "pos_catalog";
 export const STORE_OFFLINE_ORDERS_QUEUE = "offline_orders_queue";
 export const STORE_LOCAL_STOCK_DELTAS = "local_stock_deltas";
+export const STORE_BRANCHES = "branches";
+export const STORE_POS_SESSION_STATE = "pos_session_state";
+
+const POS_SESSION_KEY = "active_session";
+const ACTIVE_BRANCH_STORAGE_KEY = "cartsync_pos_active_branch_id";
 
 export type OfflineOrderStatus = "PENDING" | "SYNCING" | "FAILED";
 
@@ -20,6 +31,15 @@ export interface IOfflineCatalogVariant {
   sellingPrice: number;
   discountPrice: number | null;
   stockQty: number;
+  branchInventory?: IVariantBranchInventory[];
+}
+
+export interface IPosSessionState {
+  key: string;
+  activeBranchId?: string;
+  activeShift?: ICashShift | null;
+  registerOpen?: boolean;
+  updatedAt: string;
 }
 
 export interface IOfflineStoreSettings {
@@ -95,6 +115,14 @@ function openOfflineDb(): Promise<IDBDatabase> {
         });
         deltaStore.createIndex("branchId", "branchId", { unique: false });
       }
+
+      if (!db.objectStoreNames.contains(STORE_BRANCHES)) {
+        db.createObjectStore(STORE_BRANCHES, { keyPath: "id" });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_POS_SESSION_STATE)) {
+        db.createObjectStore(STORE_POS_SESSION_STATE, { keyPath: "key" });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -156,29 +184,91 @@ export function generateOfflineReceiptNo(date = new Date()): string {
   return `OFF-${yymmdd}-${String(seq).padStart(4, "0")}`;
 }
 
-export function extractVariantStockForBranch(
-  variant: IProductVariant,
-  branchId: string
-): number {
+export function normalizeVariantBranchInventory(
+  variant: IProductVariant
+): IVariantBranchInventory[] {
+  if (Array.isArray(variant.branchInventory) && variant.branchInventory.length > 0) {
+    return variant.branchInventory
+      .filter((entry) => Boolean(entry?.branchId))
+      .map((entry) => ({
+        branchId: String(entry.branchId),
+        stockQty: Math.max(0, Number(entry.stockQty ?? 0)),
+      }));
+  }
+
   const stocks = variant.inventories ?? variant.stocks ?? [];
-  if (!branchId) {
-    return stocks.reduce((sum, st) => {
+  return stocks
+    .filter((st) => Boolean(st?.branchId))
+    .map((st) => {
       const avail =
         st.availableQty ??
         st.availableStock ??
         Number(st.stockQty ?? st.physicalStock ?? 0) -
           Number(st.reservedQty ?? st.reservedStock ?? 0);
-      return sum + Number(avail || 0);
-    }, 0);
+      return {
+        branchId: String(st.branchId),
+        stockQty: Math.max(0, Number(avail || 0)),
+      };
+    });
+}
+
+export function getVariantStockForBranch(
+  variant: IProductVariant,
+  activeBranchId?: string | null,
+  localStockDeltas: Record<string, number> = {}
+): number {
+  const branchInventory = normalizeVariantBranchInventory(variant);
+  let baseStock = 0;
+
+  if (branchInventory.length > 0) {
+    if (!activeBranchId || activeBranchId === "ALL") {
+      baseStock = branchInventory.reduce(
+        (sum, entry) => sum + Number(entry.stockQty || 0),
+        0
+      );
+    } else {
+      const match = branchInventory.find(
+        (entry) => entry.branchId === activeBranchId
+      );
+      baseStock = match ? Number(match.stockQty || 0) : 0;
+    }
+  } else {
+    baseStock = Number(variant.stockQty ?? variant.totalStock ?? 0);
   }
-  const match = stocks.find((st) => st.branchId === branchId);
-  if (!match) return 0;
-  const avail =
-    match.availableQty ??
-    match.availableStock ??
-    Number(match.stockQty ?? match.physicalStock ?? 0) -
-      Number(match.reservedQty ?? match.reservedStock ?? 0);
-  return Number(avail || 0);
+
+  const delta =
+    (variant.id ? localStockDeltas[variant.id] : undefined) ??
+    (variant.sku ? localStockDeltas[variant.sku] : undefined) ??
+    0;
+
+  return Math.max(0, baseStock - Number(delta || 0));
+}
+
+export function extractVariantStockForBranch(
+  variant: IProductVariant,
+  branchId: string
+): number {
+  return getVariantStockForBranch(variant, branchId);
+}
+
+export function normalizeCatalogProducts(products: IProduct[]): IProduct[] {
+  return products.map((product) => ({
+    ...product,
+    variants: (product.variants ?? []).map((variant) => {
+      const branchInventory = normalizeVariantBranchInventory(variant);
+      const totalStock =
+        branchInventory.length > 0
+          ? branchInventory.reduce((sum, entry) => sum + entry.stockQty, 0)
+          : Math.max(0, Number(variant.totalStock ?? variant.stockQty ?? 0));
+      return {
+        ...variant,
+        branchInventory,
+        totalStock,
+        stockQty:
+          typeof variant.stockQty === "number" ? variant.stockQty : totalStock,
+      };
+    }),
+  }));
 }
 
 export function flattenCatalogVariants(
@@ -197,6 +287,7 @@ export function flattenCatalogVariants(
           .filter(Boolean)
           .join(" / ") ||
         variant.sku;
+      const branchInventory = normalizeVariantBranchInventory(variant);
       entries.push({
         variantId: variant.id ?? variant.sku,
         sku: variant.sku,
@@ -208,11 +299,102 @@ export function flattenCatalogVariants(
           typeof variant.discountPrice === "number"
             ? variant.discountPrice
             : null,
-        stockQty: extractVariantStockForBranch(variant, branchId),
+        stockQty: getVariantStockForBranch(variant, branchId),
+        branchInventory,
       });
     }
   }
   return entries;
+}
+
+export function getStoredActiveBranchId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const val = window.localStorage.getItem(ACTIVE_BRANCH_STORAGE_KEY) || "";
+    return val === "ALL" ? "" : val;
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredActiveBranchId(branchId: string): void {
+  if (typeof window === "undefined" || !branchId || branchId === "ALL") return;
+  try {
+    window.localStorage.setItem(ACTIVE_BRANCH_STORAGE_KEY, branchId);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function saveCachedBranches(branches: IBranch[]): Promise<void> {
+  if (!isIndexedDbAvailable() || branches.length === 0) return;
+  const db = await openOfflineDb();
+  try {
+    const tx = db.transaction(STORE_BRANCHES, "readwrite");
+    const store = tx.objectStore(STORE_BRANCHES);
+    store.clear();
+    for (const branch of branches) {
+      store.put(branch);
+    }
+    await waitForTx(tx);
+  } finally {
+    db.close();
+  }
+}
+
+export async function getCachedBranches(): Promise<IBranch[]> {
+  if (!isIndexedDbAvailable()) return [];
+  const db = await openOfflineDb();
+  try {
+    const tx = db.transaction(STORE_BRANCHES, "readonly");
+    const store = tx.objectStore(STORE_BRANCHES);
+    const items = await txRequest<IBranch[]>(store.getAll());
+    return items ?? [];
+  } finally {
+    db.close();
+  }
+}
+
+export async function savePosSessionState(
+  patch: Partial<Omit<IPosSessionState, "key" | "updatedAt">>
+): Promise<void> {
+  if (patch.activeBranchId && patch.activeBranchId !== "ALL") {
+    setStoredActiveBranchId(patch.activeBranchId);
+  }
+  if (!isIndexedDbAvailable()) return;
+  const db = await openOfflineDb();
+  try {
+    const tx = db.transaction(STORE_POS_SESSION_STATE, "readwrite");
+    const store = tx.objectStore(STORE_POS_SESSION_STATE);
+    const existing = await txRequest<IPosSessionState | undefined>(
+      store.get(POS_SESSION_KEY)
+    );
+    const next: IPosSessionState = {
+      ...(existing ?? { key: POS_SESSION_KEY }),
+      ...patch,
+      key: POS_SESSION_KEY,
+      updatedAt: new Date().toISOString(),
+    };
+    store.put(next);
+    await waitForTx(tx);
+  } finally {
+    db.close();
+  }
+}
+
+export async function getPosSessionState(): Promise<IPosSessionState | null> {
+  if (!isIndexedDbAvailable()) return null;
+  const db = await openOfflineDb();
+  try {
+    const tx = db.transaction(STORE_POS_SESSION_STATE, "readonly");
+    const store = tx.objectStore(STORE_POS_SESSION_STATE);
+    const record = await txRequest<IPosSessionState | undefined>(
+      store.get(POS_SESSION_KEY)
+    );
+    return record ?? null;
+  } finally {
+    db.close();
+  }
 }
 
 export async function savePosCatalog(params: {
@@ -234,11 +416,12 @@ export async function savePosCatalog(params: {
         ? params.customers
         : (existing?.customers ?? []);
 
+    const normalizedProducts = normalizeCatalogProducts(params.products);
     const record: IOfflineCatalogRecord = {
       branchId: params.branchId,
       updatedAt: new Date().toISOString(),
-      products: params.products,
-      variants: flattenCatalogVariants(params.products, params.branchId),
+      products: normalizedProducts,
+      variants: flattenCatalogVariants(normalizedProducts, params.branchId),
       customers: mergedCustomers,
       storeSettings: params.storeSettings,
     };
@@ -484,6 +667,15 @@ export function applyStockDeltasToProducts(
         ...variant,
         inventories: adjustList(variant.inventories),
         stocks: adjustList(variant.stocks),
+        branchInventory: variant.branchInventory?.map((bi) => {
+          if (branchId && branchId !== "ALL" && bi.branchId !== branchId) {
+            return bi;
+          }
+          return {
+            ...bi,
+            stockQty: Math.max(0, Number(bi.stockQty ?? 0) - soldQty),
+          };
+        }),
       };
     }),
   }));
