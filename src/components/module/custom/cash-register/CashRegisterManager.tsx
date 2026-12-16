@@ -455,7 +455,7 @@ export function CashRegisterManager({
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => handlePrintZReport(shift)}
+                      onClick={() => setZReportShift(shift)}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     >
                       <Printer className="h-3.5 w-3.5" />

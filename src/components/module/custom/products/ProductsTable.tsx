@@ -513,7 +513,7 @@ export function ProductsTable({
                     <ProductThumbnail
                       src={product.thumbnailUrl}
                       alt={product.name}
-                      size="md"
+                      size={48}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">

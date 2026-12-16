@@ -1042,7 +1042,7 @@ export function InventoryManager({
               </div>
             ) : (
               filteredTransfers.map((tr) => {
-                const busy = busyTransferId === tr.id;
+                const busy = actionTransferId === tr.id;
                 return (
                   <div
                     key={tr.id}
@@ -1051,11 +1051,11 @@ export function InventoryManager({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {tr.fromBranch?.name || tr.fromBranchId} →{" "}
-                          {tr.toBranch?.name || tr.toBranchId}
+                          {tr.fromBranchName || tr.fromBranchId} →{" "}
+                          {tr.toBranchName || tr.toBranchId}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-500">
-                          {tr.items?.length ?? 0} item(s) •{" "}
+                          {tr.items?.length ?? tr.quantity ?? 0} item(s) •{" "}
                           {new Date(tr.createdAt).toLocaleDateString()}
                         </p>
                       </div>
@@ -1064,7 +1064,7 @@ export function InventoryManager({
                       </span>
                     </div>
 
-                    {tr.status === "REQUESTED" && (
+                    {tr.status === "PENDING" && (
                       <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
                         <button
                           type="button"

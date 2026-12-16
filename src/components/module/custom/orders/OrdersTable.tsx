@@ -375,7 +375,7 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
             {filteredOrders.map((order) => {
               const phoneDigits = order.customerPhone?.replace(/[^0-9+]/g, "") || "";
               const waDigits = phoneDigits.replace(/[^0-9]/g, "");
-              const isPaid = order.paymentStatus === "PAID";
+              const isPaid = !order.dueAmount || order.dueAmount <= 0;
 
               return (
                 <div
@@ -410,7 +410,7 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
 
                     <div className="text-right shrink-0">
                       <p className="text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                        {formatBdt(order.totalAmount)}
+                        {formatBdt(order.grandTotal)}
                       </p>
                       <span
                         className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -419,7 +419,7 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
                             : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
                         }`}
                       >
-                        {order.paymentStatus}
+                        {isPaid ? "PAID" : `Due ${formatBdt(order.dueAmount ?? 0)}`}
                       </span>
                     </div>
                   </div>
@@ -576,7 +576,7 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
         title={mobileActionOrder ? `Order ${mobileActionOrder.invoiceNumber}` : ""}
         subtitle={
           mobileActionOrder
-            ? `${mobileActionOrder.customerName || "Walk-in Customer"} • ${formatBdt(mobileActionOrder.totalAmount)}`
+            ? `${mobileActionOrder.customerName || "Walk-in Customer"} • ${formatBdt(mobileActionOrder.grandTotal)}`
             : ""
         }
       >

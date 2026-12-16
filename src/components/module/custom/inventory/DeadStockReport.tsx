@@ -625,7 +625,7 @@ export function DeadStockReport({
                         {item.productName}
                       </p>
                       <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                        {item.size ? `Size ${item.size}` : "All Sizes"} •{" "}
+                        {item.variantName || "Standard"} •{" "}
                         <span className="font-mono">{item.sku || "—"}</span>
                       </p>
                     </div>

@@ -222,7 +222,7 @@ export function CustomersManager({ initialCustomers }: CustomersManagerProps) {
                         {c.name}
                       </p>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        {c.phone} {c.ordersCount ? `• ${c.ordersCount} orders` : ""}
+                        {c.phone} {c.email ? `• ${c.email}` : ""}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
