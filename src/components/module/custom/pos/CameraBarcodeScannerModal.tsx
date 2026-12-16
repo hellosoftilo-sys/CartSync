@@ -379,14 +379,14 @@ export function CameraBarcodeScannerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-0 backdrop-blur-xs sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Camera Barcode Scanner"
       onClick={() => void handleClose()}
     >
       <div
-        className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border-0 bg-white shadow-2xl sm:h-auto sm:max-w-md sm:rounded-2xl sm:border sm:border-slate-200 dark:bg-slate-900 sm:dark:border-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -416,7 +416,7 @@ export function CameraBarcodeScannerModal({
         </div>
 
         {/* Camera Viewfinder */}
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-950">
+        <div className="relative flex-1 w-full overflow-hidden bg-slate-950 sm:aspect-[4/3] sm:flex-none">
           <div
             id={scannerRegionId}
             ref={containerRef}
@@ -533,7 +533,7 @@ export function CameraBarcodeScannerModal({
         </div>
 
         {/* Footer Controls */}
-        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3 dark:border-slate-800">
           <label className="flex cursor-pointer items-center gap-2.5 select-none">
             <button
               type="button"
