@@ -8,13 +8,16 @@ import {
   ArrowUpRight,
   Banknote,
   Building2,
+  Megaphone,
   MonitorSmartphone,
   PackagePlus,
   RefreshCw,
   ShoppingBag,
   TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
+import { PwaInstallPrompt } from "../../../PwaInstallPrompt";
 import { useBranch } from "../../../../context/BranchContext";
 import { formatBdt } from "../../../../lib/formatters";
 import {
@@ -198,15 +201,20 @@ export function StoreOverviewDashboard({
   const latestOrders = recentOrders.slice(0, 5);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
+      {/* Mobile PWA Install Prompt */}
+      <div className="lg:hidden">
+        <PwaInstallPrompt variant="banner" />
+      </div>
+
       {/* 1. Header & Quick Actions */}
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
               Store Overview
             </h1>
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <span className="hidden items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-600 lg:inline-flex dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
               <Building2 className="h-3 w-3 text-[var(--color-primary)]" />
               {selectedBranch ? selectedBranch.name : "All Branches"}
             </span>
@@ -217,17 +225,17 @@ export function StoreOverviewDashboard({
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-500 sm:mt-1 sm:text-sm dark:text-slate-400">
             Real-time POS &amp; Online storefront performance.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Range Selector Pills */}
           <div
             role="group"
             aria-label="Date range"
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900"
+            className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900"
           >
             {RANGE_OPTIONS.map((option) => {
               const active = range === option.value;
@@ -236,7 +244,7 @@ export function StoreOverviewDashboard({
                   key={option.value}
                   type="button"
                   onClick={() => setRange(option.value)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
                     active
                       ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
@@ -250,7 +258,7 @@ export function StoreOverviewDashboard({
 
           <Link
             href="/dashboard/inventory"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 lg:inline-flex dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <PackagePlus className="h-3.5 w-3.5" />
             + Stock-In
@@ -259,12 +267,44 @@ export function StoreOverviewDashboard({
           <Link
             href="/pos"
             style={{ backgroundColor: "var(--color-primary)" }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+            className="hidden items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90 lg:inline-flex"
           >
             <MonitorSmartphone className="h-3.5 w-3.5" />
             Open POS Terminal
           </Link>
         </div>
+      </div>
+
+      {/* Horizontal Quick Actions Bar (Mobile & Tablet) */}
+      <div className="no-scrollbar -mx-3.5 flex items-center gap-2 overflow-x-auto px-3.5 py-0.5 lg:hidden">
+        <Link
+          href="/pos"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--color-primary)] px-3.5 py-2 text-xs font-semibold text-white shadow-xs active:scale-[0.97] transition-transform"
+        >
+          <MonitorSmartphone className="h-3.5 w-3.5" />
+          Open POS
+        </Link>
+        <Link
+          href="/dashboard/products/new"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs active:scale-[0.97] transition-transform dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <PackagePlus className="h-3.5 w-3.5 text-blue-600" />
+          + Add Product
+        </Link>
+        <Link
+          href="/dashboard/cash-register"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs active:scale-[0.97] transition-transform dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <Wallet className="h-3.5 w-3.5 text-emerald-600" />
+          Record Expense
+        </Link>
+        <Link
+          href="/dashboard/campaigns"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs active:scale-[0.97] transition-transform dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <Megaphone className="h-3.5 w-3.5 text-pink-600" />
+          Send WhatsApp Offer
+        </Link>
       </div>
 
       {error && (
@@ -276,72 +316,72 @@ export function StoreOverviewDashboard({
       {/* 2. Primary Business KPI Cards */}
       {isLoading ? (
         <div
-          className={`grid gap-4 sm:grid-cols-2 ${
+          className={`grid grid-cols-2 gap-2.5 sm:gap-4 ${
             canViewProfit ? "xl:grid-cols-4" : "xl:grid-cols-3"
           }`}
         >
           {Array.from({ length: canViewProfit ? 4 : 3 }).map((_, idx) => (
             <div
               key={idx}
-              className="animate-pulse rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+              className="animate-pulse rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:rounded-xl sm:p-5 dark:border-slate-800 dark:bg-slate-900"
             >
               <div className="flex items-center justify-between">
-                <div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-9 w-9 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                <div className="h-3.5 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-8 w-8 rounded-lg bg-slate-200 dark:bg-slate-800" />
               </div>
-              <div className="mt-4 h-7 w-32 rounded bg-slate-200 dark:bg-slate-800" />
-              <div className="mt-3 h-4 w-40 rounded bg-slate-100 dark:bg-slate-800/70" />
+              <div className="mt-3 h-6 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="mt-2.5 h-3.5 w-28 rounded bg-slate-100 dark:bg-slate-800/70" />
             </div>
           ))}
         </div>
       ) : (
       <div
-        className={`grid gap-4 sm:grid-cols-2 ${
+        className={`grid grid-cols-2 gap-2.5 sm:gap-4 ${
           canViewProfit ? "xl:grid-cols-4" : "xl:grid-cols-3"
         }`}
       >
         {/* Card 1: Total Revenue */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs active:scale-[0.98] transition-transform sm:rounded-xl sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-1">
+            <p className="truncate text-xs font-medium text-slate-500 sm:text-sm dark:text-slate-400">
               Total Revenue
             </p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
-              <Banknote className="h-4 w-4" aria-hidden="true" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary)]/10 text-[var(--color-primary)] sm:h-9 sm:w-9">
+              <Banknote className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+          <p className="mt-2 truncate text-lg font-bold tracking-tight tabular-nums text-slate-900 sm:mt-3 sm:text-2xl dark:text-slate-100">
             {formatBdt(kpis.combinedRevenue)}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-medium">
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px] font-medium sm:mt-3 sm:gap-2 sm:text-[11px]">
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-700 sm:px-2 dark:bg-slate-800 dark:text-slate-300">
               POS: {formatBdt(kpis.posRevenue)}
             </span>
-            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              Online: {formatBdt(kpis.onlineRevenue)}
+            <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700 sm:px-2 dark:bg-emerald-950/60 dark:text-emerald-300">
+              Web: {formatBdt(kpis.onlineRevenue)}
             </span>
           </div>
         </div>
 
         {/* Card 2: Estimated Profit */}
         {canViewProfit && (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                Estimated Profit
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs active:scale-[0.98] transition-transform sm:rounded-xl sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between gap-1">
+              <p className="truncate text-xs font-medium text-slate-500 sm:text-sm dark:text-slate-400">
+                Net Profit
               </p>
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <TrendingUp className="h-4 w-4" aria-hidden="true" />
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 sm:h-9 sm:w-9 dark:text-emerald-400">
+                <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+            <p className="mt-2 truncate text-lg font-bold tracking-tight tabular-nums text-slate-900 sm:mt-3 sm:text-2xl dark:text-slate-100">
               {formatBdt(kpis.grossProfit)}
             </p>
-            <div className="mt-3 flex items-center justify-between text-xs">
-              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                Margin: {profitMarginPct}%
+            <div className="mt-2 flex items-center justify-between text-[10px] sm:mt-3 sm:text-xs">
+              <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 sm:px-2 sm:text-[11px] dark:bg-emerald-950/60 dark:text-emerald-300">
+                {profitMarginPct}% margin
               </span>
-              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+              <span className="text-slate-400 sm:text-[11px] dark:text-slate-500">
                 {kpis.totalOrdersCount} orders
               </span>
             </div>
@@ -351,48 +391,48 @@ export function StoreOverviewDashboard({
         {/* Card 3: Online Orders Queue (Clickable) */}
         <Link
           href="/dashboard/orders?channel=ONLINE"
-          className="group rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-all hover:border-sky-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-800"
+          className="group rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs active:scale-[0.98] transition-all hover:border-sky-300 hover:shadow-sm sm:rounded-xl sm:p-5 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-800"
         >
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              Online Orders Queue
+          <div className="flex items-center justify-between gap-1">
+            <p className="truncate text-xs font-medium text-slate-500 sm:text-sm dark:text-slate-400">
+              Online Pending
             </p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
-              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 sm:h-9 sm:w-9 dark:text-sky-400">
+              <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-2 flex items-baseline justify-between sm:mt-3">
+            <p className="text-lg font-bold tracking-tight tabular-nums text-slate-900 sm:text-2xl dark:text-slate-100">
               {kpis.pendingOnlineOrdersCount}
             </p>
             <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-sky-600" />
           </div>
-          <p className="mt-3 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Pending / Confirmed / Packed online orders
+          <p className="mt-2 truncate text-[10px] font-medium text-slate-500 sm:mt-3 sm:text-[11px] dark:text-slate-400">
+            Active online queue
           </p>
         </Link>
 
         {/* Card 4: Customer Due (Clickable) */}
         <Link
           href="/dashboard/customers?hasDueOnly=true"
-          className="group rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-all hover:border-amber-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:hover:border-amber-800"
+          className="group rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs active:scale-[0.98] transition-all hover:border-amber-300 hover:shadow-sm sm:rounded-xl sm:p-5 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-amber-800"
         >
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              Customer Due
+          <div className="flex items-center justify-between gap-1">
+            <p className="truncate text-xs font-medium text-slate-500 sm:text-sm dark:text-slate-400">
+              Total Due
             </p>
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <Users className="h-4 w-4" aria-hidden="true" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 sm:h-9 sm:w-9 dark:text-amber-400">
+              <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-2 flex items-baseline justify-between sm:mt-3">
+            <p className="truncate text-lg font-bold tracking-tight tabular-nums text-slate-900 sm:text-2xl dark:text-slate-100">
               {formatBdt(kpis.totalCustomerDue)}
             </p>
-            <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-600" />
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-600" />
           </div>
-          <p className="mt-3 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Total receivable balance across customers
+          <p className="mt-2 truncate text-[10px] font-medium text-slate-500 sm:mt-3 sm:text-[11px] dark:text-slate-400">
+            Receivable balance
           </p>
         </Link>
       </div>

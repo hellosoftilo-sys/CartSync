@@ -1,19 +1,25 @@
 /// <reference lib="webworker" />
 
-const STATIC_CACHE = "cartsync-static-v2";
-const PAGES_CACHE = "cartsync-pages-v2";
+const STATIC_CACHE = "cartsync-static-v3";
+const PAGES_CACHE = "cartsync-pages-v3";
 const ALLOWED_CACHES = new Set([STATIC_CACHE, PAGES_CACHE]);
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||
   self.location.hostname === "127.0.0.1";
 
-const PRECACHE_URLS = ["/pos", "/offline"];
+const PRECACHE_URLS = [
+  "/dashboard",
+  "/dashboard/orders",
+  "/dashboard/products",
+  "/pos",
+  "/offline",
+];
 
 const STATIC_ASSET_REGEX =
   /\.(?:js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|gif|svg|webp|ico)$/i;
 
 const isStaticAsset = (url) => {
-  if (url.pathname === "/sw.js") return false;
+  if (url.pathname === "/sw.js" || url.pathname === "/manifest.json") return false;
   if (url.pathname.startsWith("/_next/static/")) return true;
   if (url.pathname.startsWith("/_next/image")) return true;
   return STATIC_ASSET_REGEX.test(url.pathname);
@@ -26,6 +32,8 @@ const isCacheablePage = (url) =>
   url.pathname.startsWith("/dashboard/") ||
   url.pathname === "/admin" ||
   url.pathname.startsWith("/admin/") ||
+  url.pathname === "/inventory" ||
+  url.pathname.startsWith("/inventory/") ||
   url.pathname === "/offline";
 
 const isValidCacheResponse = (response) =>
@@ -49,7 +57,7 @@ self.addEventListener("install", (event) => {
               await cache.put(path, response);
             }
           } catch {
-            // Ignore precache failures (e.g. /pos redirects to /signin before login)
+            // Ignore precache failures (e.g. redirects to /signin before login)
           }
         })
       );
@@ -91,22 +99,42 @@ async function handleStaticAsset(request) {
 async function handleNavigation(request, url) {
   const cache = await caches.open(PAGES_CACHE);
 
-  try {
-    const response = await fetch(request);
-    if (isValidCacheResponse(response) && isCacheablePage(url)) {
-      await cache.put(request, response.clone());
-      // Also store under canonical pathname so query-less /pos fallback matches
-      if (url.search) {
-        await cache.put(url.pathname, response.clone());
-      }
-    }
-    return response;
-  } catch {
-    const exactMatch = await cache.match(request);
-    if (exactMatch) return exactMatch;
+  // For installed PWA shell routes, serve cached shell fast if network is slow,
+  // while refreshing in the background; otherwise try network with quick fallback.
+  const cachedPromise = cache.match(request).then(async (exact) => {
+    if (exact) return exact;
+    return cache.match(url.pathname);
+  });
 
-    const pathMatch = await cache.match(url.pathname);
-    if (pathMatch) return pathMatch;
+  const networkPromise = fetch(request)
+    .then(async (response) => {
+      if (isValidCacheResponse(response) && isCacheablePage(url)) {
+        await cache.put(request, response.clone());
+        if (url.search) {
+          await cache.put(url.pathname, response.clone());
+        }
+      }
+      return response;
+    })
+    .catch(() => null);
+
+  try {
+    // Race network against a 1.5s timeout if we already have a cached shell,
+    // ensuring instant (<200ms after cache hit) launch on weak mobile data.
+    const cached = await cachedPromise;
+    if (cached && isCacheablePage(url)) {
+      const quickNetwork = await Promise.race([
+        networkPromise,
+        new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+      if (quickNetwork) return quickNetwork;
+      return cached;
+    }
+
+    const networkResponse = await networkPromise;
+    if (networkResponse) return networkResponse;
+
+    if (cached) return cached;
 
     if (url.pathname.startsWith("/pos")) {
       const posMatch = await cache.match("/pos");
@@ -115,7 +143,8 @@ async function handleNavigation(request, url) {
 
     if (
       url.pathname.startsWith("/dashboard") ||
-      url.pathname.startsWith("/admin")
+      url.pathname.startsWith("/admin") ||
+      url.pathname.startsWith("/inventory")
     ) {
       const dashMatch =
         (await cache.match("/dashboard")) ||
@@ -128,12 +157,16 @@ async function handleNavigation(request, url) {
     if (offlineMatch) return offlineMatch;
 
     return new Response(
-      "<!doctype html><html><head><meta charset='utf-8'><title>CartSync Offline</title></head><body style='font-family:system-ui,sans-serif;background:#020617;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:24px'><div><h1>CartSync is Offline</h1><p>Reconnect to the internet or open a previously cached POS session.</p></div></body></html>",
+      "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>CartSync Offline</title></head><body style='font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:24px'><div><h1 style='font-size:20px;font-weight:700;margin-bottom:8px'>CartSync is Offline</h1><p style='font-size:14px;color:#64748b'>Reconnect to the internet or open a previously cached POS or Dashboard session.</p></div></body></html>",
       {
         status: 503,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       }
     );
+  } catch {
+    const offlineMatch = await cache.match("/offline");
+    if (offlineMatch) return offlineMatch;
+    return Response.error();
   }
 }
 
@@ -147,7 +180,7 @@ self.addEventListener("fetch", (event) => {
   // API calls pass straight through to the network (handled by IndexedDB offline queue)
   if (url.pathname.startsWith("/api/")) return;
 
-  // HTML page navigation: Network-First with Cache Fallback
+  // HTML page navigation: Network-First with fast Cache Fallback
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(request, url));
     return;
@@ -174,8 +207,8 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "Notification";
   const options = {
     body: payload.body || "",
-    icon: payload.icon || "/favicon.ico",
-    badge: payload.icon || "/favicon.ico",
+    icon: payload.icon || "/icons/icon-192.png",
+    badge: payload.icon || "/icons/icon-192.png",
     data: {
       link: payload.link || "/dashboard",
     },

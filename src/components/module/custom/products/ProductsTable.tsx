@@ -8,8 +8,10 @@ import {
   EyeOff,
   Pencil,
   Plus,
+  Search,
   Tag,
   Trash2,
+  Warehouse,
 } from "lucide-react";
 import { useBranch } from "../../../../context/BranchContext";
 import { useCachedData } from "../../../../hooks/useCachedData";
@@ -22,6 +24,7 @@ import { formatBdt } from "../../../../lib/formatters";
 import {
   deleteProductAction,
   getProductsAction,
+  updateProductAction,
   type IProduct,
   type IProductVariant,
 } from "../../../../services/commerce/catalog.service";
@@ -82,6 +85,9 @@ export function ProductsTable({
   );
   const [deleteTarget, setDeleteTarget] = useState<IProduct | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [togglingVisibilityId, setTogglingVisibilityId] = useState<string | null>(
+    null
+  );
   const [tagSheetTarget, setTagSheetTarget] = useState<{
     productName: string;
     color?: string;
@@ -160,6 +166,31 @@ export function ProductsTable({
       }
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleToggleOnlineVisibility = async (product: IProduct) => {
+    const nextVal = !product.isOnlineVisible;
+    setTogglingVisibilityId(product.id);
+    const prevProducts = products;
+    mutateProducts((prev) =>
+      prev.map((p) =>
+        p.id === product.id ? { ...p, isOnlineVisible: nextVal } : p
+      )
+    );
+    try {
+      const res = await updateProductAction(product.id, {
+        isOnlineVisible: nextVal,
+      });
+      if (!res.success) {
+        mutateProducts(prevProducts);
+      } else {
+        invalidateCache("pos:products:");
+      }
+    } catch {
+      mutateProducts(prevProducts);
+    } finally {
+      setTogglingVisibilityId(null);
     }
   };
 
@@ -387,11 +418,11 @@ export function ProductsTable({
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="hidden flex-col gap-3 md:flex md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Apparel & Clothing Catalog
+            Apparel &amp; Clothing Catalog
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Garment catalog, live size-matrix stock, and printable hang-tag
@@ -410,7 +441,181 @@ export function ProductsTable({
         )}
       </div>
 
-      <DataTable
+      {/* Mobile-First Products View (< md) */}
+      <div className="space-y-3 md:hidden">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search garment, SKU, barcode, brand..."
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+          />
+        </div>
+
+        <div className="no-scrollbar -mx-3.5 flex items-center gap-2 overflow-x-auto px-3.5 py-0.5">
+          {(
+            [
+              { key: "ALL", label: "All Products" },
+              { key: "ONLINE", label: "Online Visible" },
+              { key: "POS_ONLY", label: "Hidden Online" },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setOnlineFilter(f.key)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold active:scale-95 transition-all ${
+                onlineFilter === f.key
+                  ? "bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-900"
+                  : "border border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {filteredProducts.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              No garments found
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Try a different search or add a new product.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5 pb-16">
+            {filteredProducts.map((product) => {
+              const variants = product.variants ?? [];
+              const totalStock = variants.reduce(
+                (sum, v) => sum + getVariantStock(v),
+                0
+              );
+              const primary = variants[0];
+              const sellingPrice = primary
+                ? typeof primary.discountPrice === "number" &&
+                  primary.discountPrice > 0 &&
+                  primary.discountPrice < primary.sellingPrice
+                  ? primary.discountPrice
+                  : primary.sellingPrice
+                : 0;
+              const categoryLabel = getCategoryLabel(product.category);
+
+              return (
+                <div
+                  key={product.id}
+                  className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex items-start gap-3">
+                    <ProductThumbnail
+                      src={product.thumbnailUrl}
+                      alt={product.name}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {product.name}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            {categoryLabel || "Apparel"} • {variants.length}{" "}
+                            {variants.length === 1 ? "size" : "sizes"}
+                          </p>
+                        </div>
+                        <p className="shrink-0 text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                          {formatBdt(sellingPrice)}
+                        </p>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            totalStock <= 0
+                              ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                              : totalStock <= 5
+                                ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          }`}
+                        >
+                          Stock: {totalStock}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            product.isOnlineVisible
+                              ? "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                          }`}
+                        >
+                          {product.isOnlineVisible ? "Online" : "POS Only"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Action Row */}
+                  <div className="mt-3 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                    {canManageProducts && (
+                      <Link
+                        href={`/dashboard/products/${product.id}/edit`}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-700 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Link>
+                    )}
+                    <Link
+                      href="/dashboard/inventory"
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-700 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <Warehouse className="h-3.5 w-3.5" />
+                      Stock
+                    </Link>
+                    {canManageProducts && (
+                      <button
+                        type="button"
+                        disabled={togglingVisibilityId === product.id}
+                        onClick={() => void handleToggleOnlineVisibility(product)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-700 active:scale-95 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        {product.isOnlineVisible ? (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            Hide
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            Show
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Floating + Add Product Button */}
+        {canManageProducts && (
+          <Link
+            href="/dashboard/products/new"
+            className="fixed right-4 bottom-24 z-30 inline-flex items-center gap-1.5 rounded-full bg-[var(--color-primary)] px-4 py-3 text-xs font-bold text-white shadow-lg shadow-blue-600/30 active:scale-95 transition-transform"
+          >
+            <Plus className="h-4 w-4" />
+            Add Product
+          </Link>
+        )}
+      </div>
+
+      {/* Desktop DataTable (md+) */}
+      <div className="hidden md:block">
+        <DataTable
         data={filteredProducts}
         columns={columns}
         getRowKey={(row) => row.id}
@@ -470,6 +675,7 @@ export function ProductsTable({
           ) : null
         }
       />
+      </div>
 
       {tagSheetTarget && (
         <HangTagSheetModal

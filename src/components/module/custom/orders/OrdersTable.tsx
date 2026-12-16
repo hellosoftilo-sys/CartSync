@@ -2,7 +2,16 @@
 
 import React, { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeftRight, Printer, Store } from "lucide-react";
+import {
+  ArrowLeftRight,
+  MessageCircle,
+  Phone,
+  Printer,
+  Search,
+  SlidersHorizontal,
+  Store,
+} from "lucide-react";
+import { BottomSheet } from "../../../shared/BottomSheet";
 import { useBranch } from "../../../../context/BranchContext";
 import { useCachedData } from "../../../../hooks/useCachedData";
 import { CACHE_KEYS, DEFAULT_STALE_TIMES } from "../../../../lib/client-cache";
@@ -67,6 +76,11 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
   const [receiptOrder, setReceiptOrder] = useState<IOrder | null>(null);
   const [exchangeOrder, setExchangeOrder] = useState<IOrder | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [mobileChipFilter, setMobileChipFilter] = useState<
+    "ALL" | "PENDING" | "PROCESSING" | "COMPLETED" | "RETURNED"
+  >("ALL");
+  const [mobileActionOrder, setMobileActionOrder] = useState<IOrder | null>(null);
+  const [mobileFilterSheetOpen, setMobileFilterSheetOpen] = useState(false);
 
   const effectiveBranchId =
     branchFilter === "GLOBAL" ? selectedBranchId : branchFilter;
@@ -82,6 +96,29 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
       }
       if (statusFilter !== "ALL" && order.status !== statusFilter) {
         return false;
+      }
+      if (mobileChipFilter !== "ALL") {
+        if (mobileChipFilter === "PENDING" && order.status !== "PENDING") {
+          return false;
+        }
+        if (
+          mobileChipFilter === "PROCESSING" &&
+          !["CONFIRMED", "PACKED", "SHIPPED"].includes(order.status)
+        ) {
+          return false;
+        }
+        if (
+          mobileChipFilter === "COMPLETED" &&
+          !["COMPLETED", "DELIVERED"].includes(order.status)
+        ) {
+          return false;
+        }
+        if (
+          mobileChipFilter === "RETURNED" &&
+          !["RETURNED", "CANCELLED", "REFUNDED"].includes(order.status)
+        ) {
+          return false;
+        }
       }
       if (dateFilter) {
         const orderDate = new Date(order.createdAt).toISOString().slice(0, 10);
@@ -99,6 +136,7 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
     effectiveBranchId,
     channelFilter,
     statusFilter,
+    mobileChipFilter,
     dateFilter,
     search,
   ]);
@@ -254,10 +292,10 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
   );
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="space-y-4 sm:space-y-6">
+      <div className="hidden md:block">
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-          Sales & Orders
+          Sales &amp; Orders
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Unified POS and Online order history, status transitions, and receipt
@@ -265,7 +303,185 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
         </p>
       </div>
 
-      <DataTable
+      {/* Mobile-First Orders View (< md) */}
+      <div className="space-y-3 md:hidden">
+        {/* Search & Filter Trigger */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search invoice, customer, phone..."
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileFilterSheetOpen(true)}
+            aria-label="Open order filters"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border active:scale-95 transition-transform ${
+              channelFilter !== "ALL" || dateFilter !== "" || branchFilter !== "GLOBAL"
+                ? "border-[var(--color-primary)] bg-blue-50 text-[var(--color-primary)] dark:bg-blue-950/40"
+                : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            <SlidersHorizontal className="h-4.5 w-4.5" />
+          </button>
+        </div>
+
+        {/* Scrollable Status Chips */}
+        <div className="no-scrollbar -mx-3.5 flex items-center gap-2 overflow-x-auto px-3.5 py-0.5">
+          {(
+            [
+              { key: "ALL", label: "All" },
+              { key: "PENDING", label: "Pending" },
+              { key: "PROCESSING", label: "Processing" },
+              { key: "COMPLETED", label: "Completed" },
+              { key: "RETURNED", label: "Returned" },
+            ] as const
+          ).map((chip) => {
+            const active = mobileChipFilter === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => setMobileChipFilter(chip.key)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold active:scale-95 transition-all ${
+                  active
+                    ? "bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-900"
+                    : "border border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Mobile Order Cards */}
+        {filteredOrders.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              No orders found
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Try adjusting your search or status chip.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredOrders.map((order) => {
+              const phoneDigits = order.customerPhone?.replace(/[^0-9+]/g, "") || "";
+              const waDigits = phoneDigits.replace(/[^0-9]/g, "");
+              const isPaid = order.paymentStatus === "PAID";
+
+              return (
+                <div
+                  key={order.id}
+                  onClick={() => setMobileActionOrder(order)}
+                  className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs active:scale-[0.98] transition-transform dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {order.invoiceNumber}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            order.channel === "POS"
+                              ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300"
+                          }`}
+                        >
+                          {order.channel}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        {order.customerName || "Walk-in Customer"}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {new Date(order.createdAt).toLocaleDateString()} •{" "}
+                        {order.branchName || order.branchCode || "Showroom"}
+                      </p>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatBdt(order.totalAmount)}
+                      </p>
+                      <span
+                        className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          isPaid
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                        }`}
+                      >
+                        {order.paymentStatus}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div
+                    className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {order.status}
+                      </span>
+                      {phoneDigits && (
+                        <>
+                          <a
+                            href={`tel:${phoneDigits}`}
+                            aria-label="Call customer"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700 active:scale-95 dark:bg-slate-800 dark:text-slate-300"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                          </a>
+                          <a
+                            href={`https://wa.me/${waDigits}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="WhatsApp customer"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 active:scale-95 dark:bg-emerald-950/50 dark:text-emerald-400"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                          </a>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setReceiptOrder(order)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <Printer className="h-3 w-3" />
+                        Receipt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileActionOrder(order)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-primary)] px-2.5 py-1.5 text-[11px] font-semibold text-white active:scale-95"
+                      >
+                        Update
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop DataTable (md+) */}
+      <div className="hidden md:block">
+        <DataTable
         data={filteredOrders}
         columns={columns}
         getRowKey={(row) => row.id}
@@ -351,6 +567,162 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
           )
         }
       />
+      </div>
+
+      {/* Mobile Order Action Bottom Sheet */}
+      <BottomSheet
+        open={Boolean(mobileActionOrder)}
+        onClose={() => setMobileActionOrder(null)}
+        title={mobileActionOrder ? `Order ${mobileActionOrder.invoiceNumber}` : ""}
+        subtitle={
+          mobileActionOrder
+            ? `${mobileActionOrder.customerName || "Walk-in Customer"} • ${formatBdt(mobileActionOrder.totalAmount)}`
+            : ""
+        }
+      >
+        {mobileActionOrder && (
+          <div className="space-y-4 pb-2">
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Update Order Status
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {TRANSITION_STATUSES.map((st) => {
+                  const active = mobileActionOrder.status === st;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={updatingOrderId === mobileActionOrder.id}
+                      onClick={() => {
+                        void handleStatusChange(mobileActionOrder.id, st);
+                        setMobileActionOrder({ ...mobileActionOrder, status: st });
+                      }}
+                      className={`rounded-xl border px-3 py-2.5 text-xs font-semibold active:scale-95 transition-all ${
+                        active
+                          ? "border-[var(--color-primary)] bg-blue-50 text-[var(--color-primary)] dark:bg-blue-950/40"
+                          : "border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = mobileActionOrder;
+                  setMobileActionOrder(null);
+                  setReceiptOrder(target);
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-semibold text-slate-800 active:scale-95 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <Printer className="h-4 w-4" />
+                Print Receipt
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = mobileActionOrder;
+                  setMobileActionOrder(null);
+                  setExchangeOrder(target);
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-semibold text-slate-800 active:scale-95 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+                Exchange / Return
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Mobile Order Filters Bottom Sheet */}
+      <BottomSheet
+        open={mobileFilterSheetOpen}
+        onClose={() => setMobileFilterSheetOpen(false)}
+        title="Filter Orders"
+        subtitle="Narrow down by branch, channel, or date"
+        footer={
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setChannelFilter("ALL");
+                setStatusFilter("ALL");
+                setDateFilter("");
+                setBranchFilter("GLOBAL");
+                setMobileChipFilter("ALL");
+                setMobileFilterSheetOpen(false);
+              }}
+              className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileFilterSheetOpen(false)}
+              className="flex-1 rounded-xl bg-[var(--color-primary)] py-2.5 text-xs font-semibold text-white"
+            >
+              Apply
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Branch
+            </label>
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="GLOBAL">Global Branch</option>
+              <option value="ALL">All Branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Channel
+            </label>
+            <select
+              value={channelFilter}
+              onChange={(e) =>
+                setChannelFilter(e.target.value as "ALL" | OrderChannel)
+              }
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="ALL">All Channels</option>
+              <option value="POS">POS</option>
+              <option value="ONLINE">ONLINE</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Date
+            </label>
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-900"
+            />
+          </div>
+        </div>
+      </BottomSheet>
 
       {receiptOrder && (
         <ThermalReceiptModal

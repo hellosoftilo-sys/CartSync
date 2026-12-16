@@ -95,7 +95,7 @@ export function DataTable<T>({
   const endItem = Math.min(effectiveTotal, page * limit);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <div className="max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
       {(onSearchChange || filters || toolbarActions) && (
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
           <div className="flex flex-1 flex-wrap items-center gap-3">
