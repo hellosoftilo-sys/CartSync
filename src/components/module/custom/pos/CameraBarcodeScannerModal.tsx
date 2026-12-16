@@ -13,7 +13,6 @@ import {
 import {
   Html5Qrcode,
   Html5QrcodeSupportedFormats,
-  type CameraDevice,
 } from "html5-qrcode";
 
 export interface CameraScanResult {
@@ -32,17 +31,103 @@ interface ScanFeedback {
   message: string;
 }
 
-const SUPPORTED_FORMATS: Html5QrcodeSupportedFormats[] = [
+interface CameraOption {
+  id: string;
+  label: string;
+}
+
+interface DetectedBarcode {
+  rawValue?: string;
+}
+
+interface BarcodeDetectorInstance {
+  detect(source: ImageBitmapSource): Promise<DetectedBarcode[]>;
+}
+
+interface BarcodeDetectorConstructor {
+  new (options?: { formats?: string[] }): BarcodeDetectorInstance;
+  getSupportedFormats?: () => Promise<string[]>;
+}
+
+interface ExtendedMediaTrackCapabilities extends MediaTrackCapabilities {
+  torch?: boolean;
+  focusMode?: string[];
+  zoom?: {
+    min: number;
+    max: number;
+    step?: number;
+  };
+}
+
+interface ExtendedMediaTrackConstraintSet extends MediaTrackConstraintSet {
+  torch?: boolean;
+  focusMode?: string;
+  zoom?: number;
+}
+
+const NATIVE_BARCODE_FORMATS = [
+  "ean_13",
+  "ean_8",
+  "code_128",
+  "code_39",
+  "upc_a",
+  "upc_e",
+  "qr_code",
+] as const;
+
+const FALLBACK_SUPPORTED_FORMATS: Html5QrcodeSupportedFormats[] = [
   Html5QrcodeSupportedFormats.EAN_13,
   Html5QrcodeSupportedFormats.EAN_8,
   Html5QrcodeSupportedFormats.CODE_128,
-  Html5QrcodeSupportedFormats.UPC_A,
-  Html5QrcodeSupportedFormats.UPC_E,
   Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.UPC_A,
   Html5QrcodeSupportedFormats.QR_CODE,
 ];
 
-const DUPLICATE_COOLDOWN_MS = 1200;
+const DUPLICATE_COOLDOWN_MS = 1000;
+const NATIVE_SCAN_INTERVAL_MS = 40; // ~25 FPS hardware-accelerated loop
+const ZOOM_PRESETS = [1, 1.5, 2] as const;
+
+function getBarcodeDetectorConstructor(): BarcodeDetectorConstructor | null {
+  if (typeof window === "undefined" || !("BarcodeDetector" in window)) {
+    return null;
+  }
+  return (
+    (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor })
+      .BarcodeDetector ?? null
+  );
+}
+
+async function createNativeBarcodeDetector(): Promise<BarcodeDetectorInstance | null> {
+  const Ctor = getBarcodeDetectorConstructor();
+  if (!Ctor) return null;
+
+  try {
+    let formats: string[] = [...NATIVE_BARCODE_FORMATS];
+    if (typeof Ctor.getSupportedFormats === "function") {
+      const supported = await Ctor.getSupportedFormats();
+      const filtered = formats.filter((f) => supported.includes(f));
+      if (filtered.length === 0) {
+        return null;
+      }
+      formats = filtered;
+    }
+    return new Ctor({ formats });
+  } catch {
+    return null;
+  }
+}
+
+function stopMediaStream(stream: MediaStream | null) {
+  if (!stream) return;
+  stream.getTracks().forEach((track) => {
+    try {
+      track.stop();
+    } catch {
+      // Ignore track stop errors
+    }
+  });
+}
 
 function stopStreamTracksInContainer(container: HTMLElement | null) {
   if (!container) return;
@@ -50,13 +135,7 @@ function stopStreamTracksInContainer(container: HTMLElement | null) {
   videos.forEach((video) => {
     const stream = video.srcObject as MediaStream | null;
     if (stream) {
-      stream.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // Ignore track stop errors
-        }
-      });
+      stopMediaStream(stream);
       video.srcObject = null;
     }
   });
@@ -84,6 +163,61 @@ function getCameraErrorMessage(err: unknown): string {
   return raw || "Unable to start camera. Please check permissions and retry.";
 }
 
+function computeBarcodeCropRect(video: HTMLVideoElement): {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+} {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const cw = video.clientWidth;
+  const ch = video.clientHeight;
+
+  // Map the wide horizontal viewfinder (min(320, 85% viewport) x 120) to video source pixels
+  if (cw > 0 && ch > 0) {
+    const scale = Math.max(cw / vw, ch / vh); // object-cover scale
+    const renderedW = vw * scale;
+    const renderedH = vh * scale;
+    const offsetX = (renderedW - cw) / 2;
+    const offsetY = (renderedH - ch) / 2;
+
+    const boxDisplayW = Math.min(320, Math.floor(cw * 0.85));
+    const boxDisplayH = 120;
+    const boxLeft = (cw - boxDisplayW) / 2;
+    const boxTop = (ch - boxDisplayH) / 2;
+
+    // Add a small padding margin so slightly misaligned barcodes still decode cleanly
+    const padX = 16;
+    const padY = 16;
+
+    const sx = Math.max(0, Math.floor((boxLeft - padX + offsetX) / scale));
+    const sy = Math.max(0, Math.floor((boxTop - padY + offsetY) / scale));
+    const sw = Math.min(
+      vw - sx,
+      Math.ceil((boxDisplayW + padX * 2) / scale)
+    );
+    const sh = Math.min(
+      vh - sy,
+      Math.ceil((boxDisplayH + padY * 2) / scale)
+    );
+
+    if (sw > 32 && sh > 24) {
+      return { sx, sy, sw, sh };
+    }
+  }
+
+  // Fallback centered horizontal strip (85% width x 36% height)
+  const sw = Math.floor(vw * 0.85);
+  const sh = Math.floor(vh * 0.36);
+  return {
+    sx: Math.floor((vw - sw) / 2),
+    sy: Math.floor((vh - sh) / 2),
+    sw,
+    sh,
+  };
+}
+
 export function CameraBarcodeScannerModal({
   isOpen,
   onClose,
@@ -93,7 +227,13 @@ export function CameraBarcodeScannerModal({
   const scannerRegionId = `pos-cam-scanner-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const cropCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+
   const isMountedRef = useRef(true);
   const isOpenRef = useRef(isOpen);
   const isProcessingRef = useRef(false);
@@ -102,6 +242,7 @@ export function CameraBarcodeScannerModal({
     timestamp: 0,
   });
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onScanCodeRef = useRef(onScanCode);
   const onCloseRef = useRef(onClose);
 
@@ -112,14 +253,24 @@ export function CameraBarcodeScannerModal({
     "starting" | "active" | "error"
   >("starting");
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [decoderTier, setDecoderTier] = useState<"native" | "fallback" | null>(
+    null
+  );
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null);
-  const [cameras, setCameras] = useState<CameraDevice[]>([]);
+  const [scanFlash, setScanFlash] = useState(false);
+
+  const [cameras, setCameras] = useState<CameraOption[]>([]);
   const [activeCameraId, setActiveCameraId] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<"environment" | "user">(
     "environment"
   );
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [zoomRange, setZoomRange] = useState<{
+    min: number;
+    max: number;
+  } | null>(null);
+  const [activeZoom, setActiveZoom] = useState<number>(1);
   const [restartToken, setRestartToken] = useState(0);
 
   useEffect(() => {
@@ -138,7 +289,31 @@ export function CameraBarcodeScannerModal({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  const stopRafLoop = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
   const releaseCamera = useCallback(async () => {
+    stopRafLoop();
+
+    videoTrackRef.current = null;
+
+    if (streamRef.current) {
+      stopMediaStream(streamRef.current);
+      streamRef.current = null;
+    }
+
+    if (videoRef.current) {
+      const elStream = videoRef.current.srcObject as MediaStream | null;
+      if (elStream) {
+        stopMediaStream(elStream);
+        videoRef.current.srcObject = null;
+      }
+    }
+
     const scanner = scannerRef.current;
     scannerRef.current = null;
     if (scanner) {
@@ -155,8 +330,9 @@ export function CameraBarcodeScannerModal({
         // Ignore clear errors
       }
     }
+
     stopStreamTracksInContainer(containerRef.current);
-  }, []);
+  }, [stopRafLoop]);
 
   const handleClose = useCallback(async () => {
     await releaseCamera();
@@ -172,6 +348,71 @@ export function CameraBarcodeScannerModal({
       }
     }, 2400);
   }, []);
+
+  const triggerSuccessFlash = useCallback(() => {
+    setScanFlash(true);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) {
+        setScanFlash(false);
+      }
+    }, 450);
+  }, []);
+
+  const configureVideoTrack = useCallback(
+    async (track: MediaStreamTrack | null | undefined, cancelled: () => boolean) => {
+      if (!track) return;
+      videoTrackRef.current = track;
+
+      try {
+        const capabilities =
+          typeof track.getCapabilities === "function"
+            ? (track.getCapabilities() as ExtendedMediaTrackCapabilities)
+            : null;
+
+        if (!capabilities || cancelled()) return;
+
+        // Enable continuous autofocus if supported for crisp thin barcode lines
+        if (
+          Array.isArray(capabilities.focusMode) &&
+          capabilities.focusMode.includes("continuous")
+        ) {
+          try {
+            const focusConstraint: ExtendedMediaTrackConstraintSet = {
+              focusMode: "continuous",
+            };
+            await track.applyConstraints({
+              advanced: [focusConstraint],
+            });
+          } catch {
+            // Ignore if browser rejects continuous focus constraint
+          }
+        }
+
+        if (cancelled()) return;
+
+        if (capabilities.torch) {
+          setTorchSupported(true);
+        }
+
+        if (
+          capabilities.zoom &&
+          typeof capabilities.zoom.min === "number" &&
+          typeof capabilities.zoom.max === "number" &&
+          capabilities.zoom.max > capabilities.zoom.min
+        ) {
+          setZoomRange({
+            min: capabilities.zoom.min,
+            max: capabilities.zoom.max,
+          });
+          setActiveZoom(Math.max(capabilities.zoom.min, 1));
+        }
+      } catch {
+        // Track capabilities unsupported on this browser
+      }
+    },
+    []
+  );
 
   const handleDecodedBarcode = useCallback(
     async (decodedText: string) => {
@@ -193,6 +434,17 @@ export function CameraBarcodeScannerModal({
         const result = await onScanCodeRef.current(code);
         if (!isMountedRef.current || !isOpenRef.current) return;
 
+        if (result.ok) {
+          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+            try {
+              navigator.vibrate(60);
+            } catch {
+              // Ignore vibration errors
+            }
+          }
+          triggerSuccessFlash();
+        }
+
         showFeedback({
           type: result.ok ? "success" : "error",
           message: result.message,
@@ -208,7 +460,7 @@ export function CameraBarcodeScannerModal({
         isProcessingRef.current = false;
       }
     },
-    [releaseCamera, showFeedback]
+    [releaseCamera, showFeedback, triggerSuccessFlash]
   );
 
   // Start / restart camera when modal is open or camera selection changes
@@ -221,27 +473,190 @@ export function CameraBarcodeScannerModal({
     }
 
     let cancelled = false;
+    const isCancelled = () => cancelled || !isOpenRef.current;
 
     const startScanner = async () => {
       await releaseCamera();
-      if (cancelled || !isOpenRef.current) return;
+      if (isCancelled()) return;
 
       setCameraStatus("starting");
       setCameraError(null);
+      setDecoderTier(null);
       setTorchSupported(false);
       setTorchOn(false);
+      setZoomRange(null);
+      setActiveZoom(1);
 
       // Ensure container DOM node is mounted
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      if (cancelled || !isOpenRef.current) return;
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      );
+      if (isCancelled()) return;
 
+      const hdConstraints: MediaTrackConstraints = activeCameraId
+        ? {
+            deviceId: { exact: activeCameraId },
+            width: { ideal: 1280, min: 640 },
+            height: { ideal: 720, min: 480 },
+          }
+        : {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280, min: 640 },
+            height: { ideal: 720, min: 480 },
+          };
+
+      // Tier 1: Native Hardware BarcodeDetector API (Android Chrome / Edge)
+      const nativeDetector = await createNativeBarcodeDetector();
+      if (isCancelled()) return;
+
+      if (nativeDetector && navigator.mediaDevices?.getUserMedia) {
+        try {
+          let stream: MediaStream;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: hdConstraints,
+            });
+          } catch (constraintErr) {
+            // Retry without min constraints if device rejects min 640x480
+            const errName =
+              constraintErr instanceof Error ? constraintErr.name : "";
+            if (
+              errName === "OverconstrainedError" ||
+              errName === "ConstraintNotSatisfiedError"
+            ) {
+              stream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: activeCameraId
+                  ? { deviceId: { exact: activeCameraId } }
+                  : { facingMode: { ideal: facingMode } },
+              });
+            } else {
+              throw constraintErr;
+            }
+          }
+
+          if (isCancelled()) {
+            stopMediaStream(stream);
+            return;
+          }
+
+          streamRef.current = stream;
+          const videoEl = videoRef.current;
+          if (!videoEl) {
+            stopMediaStream(stream);
+            return;
+          }
+
+          videoEl.srcObject = stream;
+          await videoEl.play();
+          if (isCancelled()) {
+            stopMediaStream(stream);
+            return;
+          }
+
+          setDecoderTier("native");
+          setCameraStatus("active");
+
+          const track = stream.getVideoTracks()[0];
+          await configureVideoTrack(track, isCancelled);
+          if (isCancelled()) return;
+
+          // Enumerate cameras after permission is granted
+          try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoInputs = devices
+              .filter((d) => d.kind === "videoinput")
+              .map((d, idx) => ({
+                id: d.deviceId,
+                label: d.label || `Camera ${idx + 1}`,
+              }));
+            if (!isCancelled() && videoInputs.length > 0) {
+              setCameras(videoInputs);
+            }
+          } catch {
+            // Camera enumeration optional
+          }
+
+          // Start throttled ~25 FPS rAF loop reading cropped center barcode region
+          if (!cropCanvasRef.current) {
+            cropCanvasRef.current = document.createElement("canvas");
+          }
+          const canvas = cropCanvasRef.current;
+          const ctx = canvas.getContext("2d", { willReadFrequently: false });
+
+          let lastFrameTime = 0;
+          let detectInFlight = false;
+
+          const scanLoop = (timestamp: number) => {
+            if (isCancelled()) return;
+            rafIdRef.current = requestAnimationFrame(scanLoop);
+
+            if (
+              detectInFlight ||
+              timestamp - lastFrameTime < NATIVE_SCAN_INTERVAL_MS
+            ) {
+              return;
+            }
+
+            if (
+              videoEl.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+              videoEl.videoWidth === 0 ||
+              videoEl.videoHeight === 0 ||
+              !ctx
+            ) {
+              return;
+            }
+
+            lastFrameTime = timestamp;
+            detectInFlight = true;
+
+            const { sx, sy, sw, sh } = computeBarcodeCropRect(videoEl);
+            if (canvas.width !== sw || canvas.height !== sh) {
+              canvas.width = sw;
+              canvas.height = sh;
+            }
+            ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, sw, sh);
+
+            nativeDetector
+              .detect(canvas)
+              .then((barcodes) => {
+                if (isCancelled() || barcodes.length === 0) return;
+                const raw = barcodes[0]?.rawValue;
+                if (raw) {
+                  void handleDecodedBarcode(raw);
+                }
+              })
+              .catch(() => {
+                // Ignore transient per-frame detector errors
+              })
+              .finally(() => {
+                detectInFlight = false;
+              });
+          };
+
+          rafIdRef.current = requestAnimationFrame(scanLoop);
+          return;
+        } catch (err) {
+          await releaseCamera();
+          if (!isCancelled() && isMountedRef.current) {
+            setCameraStatus("error");
+            setCameraError(getCameraErrorMessage(err));
+          }
+          return;
+        }
+      }
+
+      // Tier 2: Optimized html5-qrcode fallback (iOS Safari / Firefox)
       const element = document.getElementById(scannerRegionId);
       if (!element) return;
 
       const scanner = new Html5Qrcode(scannerRegionId, {
         verbose: false,
-        formatsToSupport: SUPPORTED_FORMATS,
-        useBarCodeDetectorIfSupported: true,
+        formatsToSupport: FALLBACK_SUPPORTED_FORMATS,
+        experimentalFeatures: {
+          useBarCodeDetectorIfSupported: true,
+        },
       });
       scannerRef.current = scanner;
 
@@ -253,17 +668,12 @@ export function CameraBarcodeScannerModal({
         await scanner.start(
           cameraConfig,
           {
-            fps: 12,
-            aspectRatio: 1.333334,
-            qrbox: (viewfinderWidth, viewfinderHeight) => {
-              const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-              const width = Math.max(
-                210,
-                Math.min(340, Math.floor(minEdge * 0.84))
-              );
-              const height = Math.max(120, Math.floor(width * 0.56));
-              return { width, height };
-            },
+            fps: 20,
+            qrbox: (viewfinderWidth) => ({
+              width: Math.min(320, Math.floor(viewfinderWidth * 0.85)),
+              height: 120,
+            }),
+            videoConstraints: hdConstraints,
           },
           (decodedText) => {
             void handleDecodedBarcode(decodedText);
@@ -273,36 +683,34 @@ export function CameraBarcodeScannerModal({
           }
         );
 
-        if (cancelled || !isOpenRef.current) {
+        if (isCancelled()) {
           await releaseCamera();
           return;
         }
 
+        setDecoderTier("fallback");
         setCameraStatus("active");
 
-        // Detect torch capability on the active video track
-        try {
-          const capabilities = scanner.getRunningTrackCameraCapabilities();
-          const torch = capabilities.torchFeature();
-          if (!cancelled && torch.isSupported()) {
-            setTorchSupported(true);
-          }
-        } catch {
-          // Torch capability not available on this device/browser
-        }
+        // Configure continuous autofocus, torch, and zoom on the active video track
+        const fallbackVideo = containerRef.current?.querySelector("video");
+        const fallbackStream = fallbackVideo?.srcObject as MediaStream | null;
+        const fallbackTrack = fallbackStream?.getVideoTracks()?.[0];
+        await configureVideoTrack(fallbackTrack, isCancelled);
 
-        // Enumerate cameras after permission is granted so labels are populated
+        // Enumerate cameras after permission is granted
         try {
           const detected = await Html5Qrcode.getCameras();
-          if (!cancelled && detected.length > 0) {
-            setCameras(detected);
+          if (!isCancelled() && detected.length > 0) {
+            setCameras(
+              detected.map((c) => ({ id: c.id, label: c.label }))
+            );
           }
         } catch {
           // Camera enumeration optional; facingMode toggle still works
         }
       } catch (err) {
         await releaseCamera();
-        if (!cancelled && isMountedRef.current) {
+        if (!isCancelled() && isMountedRef.current) {
           setCameraStatus("error");
           setCameraError(getCameraErrorMessage(err));
         }
@@ -321,6 +729,7 @@ export function CameraBarcodeScannerModal({
     facingMode,
     restartToken,
     scannerRegionId,
+    configureVideoTrack,
     handleDecodedBarcode,
     releaseCamera,
   ]);
@@ -329,6 +738,7 @@ export function CameraBarcodeScannerModal({
     return () => {
       isMountedRef.current = false;
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       void releaseCamera();
     };
   }, [releaseCamera]);
@@ -347,17 +757,38 @@ export function CameraBarcodeScannerModal({
   }, [isOpen, handleClose]);
 
   const handleToggleTorch = async () => {
-    const scanner = scannerRef.current;
-    if (!scanner || !torchSupported) return;
+    const track = videoTrackRef.current;
+    if (!track || !torchSupported) return;
     try {
-      const torch = scanner.getRunningTrackCameraCapabilities().torchFeature();
       const next = !torchOn;
-      await torch.apply(next);
+      const torchConstraint: ExtendedMediaTrackConstraintSet = { torch: next };
+      await track.applyConstraints({ advanced: [torchConstraint] });
       setTorchOn(next);
     } catch {
       showFeedback({
         type: "error",
         message: "Flashlight could not be toggled on this camera.",
+      });
+    }
+  };
+
+  const handleZoomChange = async (targetZoom: number) => {
+    const track = videoTrackRef.current;
+    if (!track || !zoomRange) return;
+    const clamped = Math.min(
+      zoomRange.max,
+      Math.max(zoomRange.min, targetZoom)
+    );
+    try {
+      const zoomConstraint: ExtendedMediaTrackConstraintSet = {
+        zoom: clamped,
+      };
+      await track.applyConstraints({ advanced: [zoomConstraint] });
+      setActiveZoom(targetZoom);
+    } catch {
+      showFeedback({
+        type: "error",
+        message: "Digital zoom is not supported on this camera.",
       });
     }
   };
@@ -376,6 +807,10 @@ export function CameraBarcodeScannerModal({
   };
 
   if (!isOpen) return null;
+
+  const availableZoomPresets = zoomRange
+    ? ZOOM_PRESETS.filter((z) => z === 1 || z <= zoomRange.max + 0.05)
+    : [];
 
   return (
     <div
@@ -400,7 +835,10 @@ export function CameraBarcodeScannerModal({
                 Camera Barcode Scanner
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                1D Retail Barcodes &amp; QR • Works Offline
+                1D Retail Barcodes &amp; QR •{" "}
+                {decoderTier === "native"
+                  ? "Hardware Accelerated"
+                  : "Works Offline"}
               </p>
             </div>
           </div>
@@ -417,28 +855,70 @@ export function CameraBarcodeScannerModal({
 
         {/* Camera Viewfinder */}
         <div className="relative flex-1 w-full overflow-hidden bg-slate-950 sm:aspect-[4/3] sm:flex-none">
+          {/* Native BarcodeDetector video surface */}
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            autoPlay
+            className={`h-full w-full object-cover ${
+              decoderTier === "fallback" ? "hidden" : "block"
+            }`}
+          />
+
+          {/* Fallback html5-qrcode mount container */}
           <div
             id={scannerRegionId}
             ref={containerRef}
-            className="h-full w-full [&>video]:h-full [&>video]:w-full [&>video]:object-cover"
+            className={`h-full w-full [&>video]:h-full [&>video]:w-full [&>video]:object-cover ${
+              decoderTier === "native" ? "hidden" : "block"
+            }`}
           />
 
-          {/* Crisp Viewfinder Overlay */}
+          {/* Wide Rectangular 1D Barcode Viewfinder Overlay */}
           {cameraStatus === "active" && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6">
-              <div className="relative h-36 w-[84%] max-w-[320px] rounded-xl border border-white/25 bg-transparent shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-4">
+              <div
+                className={`relative h-[120px] w-[85%] max-w-[320px] rounded-xl border bg-transparent shadow-[0_0_0_9999px_rgba(2,6,23,0.48)] transition-all duration-150 ${
+                  scanFlash
+                    ? "border-2 border-emerald-400 ring-4 ring-emerald-400/40"
+                    : "border-white/30"
+                }`}
+              >
                 {/* Corner Brackets */}
-                <span className="absolute -top-0.5 -left-0.5 h-5 w-5 rounded-tl-lg border-t-[3px] border-l-[3px] border-emerald-400" />
-                <span className="absolute -top-0.5 -right-0.5 h-5 w-5 rounded-tr-lg border-t-[3px] border-r-[3px] border-emerald-400" />
-                <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-bl-lg border-b-[3px] border-l-[3px] border-emerald-400" />
-                <span className="absolute -right-0.5 -bottom-0.5 h-5 w-5 rounded-br-lg border-r-[3px] border-b-[3px] border-emerald-400" />
+                <span
+                  className={`absolute -top-0.5 -left-0.5 h-5 w-5 rounded-tl-lg border-t-[3px] border-l-[3px] transition-colors ${
+                    scanFlash ? "border-emerald-300" : "border-emerald-400"
+                  }`}
+                />
+                <span
+                  className={`absolute -top-0.5 -right-0.5 h-5 w-5 rounded-tr-lg border-t-[3px] border-r-[3px] transition-colors ${
+                    scanFlash ? "border-emerald-300" : "border-emerald-400"
+                  }`}
+                />
+                <span
+                  className={`absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-bl-lg border-b-[3px] border-l-[3px] transition-colors ${
+                    scanFlash ? "border-emerald-300" : "border-emerald-400"
+                  }`}
+                />
+                <span
+                  className={`absolute -right-0.5 -bottom-0.5 h-5 w-5 rounded-br-lg border-r-[3px] border-b-[3px] transition-colors ${
+                    scanFlash ? "border-emerald-300" : "border-emerald-400"
+                  }`}
+                />
 
-                {/* Animated Laser Line */}
-                <div className="animate-pos-laser absolute right-2 left-2 h-0.5 rounded-full bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
+                {/* Animated Red/Emerald Scan Laser Line */}
+                <div
+                  className={`animate-pos-laser absolute right-2 left-2 h-0.5 rounded-full bg-gradient-to-r from-transparent to-transparent ${
+                    scanFlash
+                      ? "via-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]"
+                      : "via-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.9)]"
+                  }`}
+                />
               </div>
 
-              <p className="mt-4 rounded-full bg-slate-950/75 px-3 py-1 text-center text-xs font-medium text-white backdrop-blur-xs">
-                Point camera at garment barcode tag
+              <p className="mt-4 rounded-full bg-slate-950/80 px-3.5 py-1 text-center text-xs font-medium text-white backdrop-blur-xs">
+                Align barcode lines horizontally inside the box
               </p>
             </div>
           )}
@@ -504,13 +984,41 @@ export function CameraBarcodeScannerModal({
               </button>
             </div>
           )}
+
+          {/* Bottom Floating Digital Zoom Pills (1x / 1.5x / 2x) */}
+          {cameraStatus === "active" && availableZoomPresets.length > 1 && (
+            <div
+              className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-slate-950/75 p-1 backdrop-blur-xs"
+              role="group"
+              aria-label="Camera digital zoom"
+            >
+              {availableZoomPresets.map((preset) => {
+                const isSelected = Math.abs(activeZoom - preset) < 0.1;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => void handleZoomChange(preset)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      isSelected
+                        ? "bg-emerald-500 text-slate-950"
+                        : "text-white/85 hover:bg-white/10"
+                    }`}
+                    aria-pressed={isSelected}
+                  >
+                    {preset}x
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Inline Scan Feedback Banner */}
+        {/* Inline Scan Feedback Banner (Toast Pill) */}
         <div className="min-h-[48px] border-t border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
           {feedback ? (
             <div
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold ${
                 feedback.type === "success"
                   ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
                   : "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
@@ -527,7 +1035,7 @@ export function CameraBarcodeScannerModal({
             </div>
           ) : (
             <p className="py-1 text-center text-xs text-slate-500 dark:text-slate-400">
-              Ready to scan EAN-13, EAN-8, CODE-128, UPC-A, or QR codes
+              Ready to scan EAN-13, EAN-8, CODE-128, CODE-39, UPC-A, or QR
             </p>
           )}
         </div>

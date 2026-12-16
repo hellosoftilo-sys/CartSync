@@ -786,7 +786,9 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     for (const product of products) {
       for (const variant of product.variants ?? []) {
         if (variant.barcode) {
-          map.set(variant.barcode.trim().toLowerCase(), { product, variant });
+          const trimmedBarcode = variant.barcode.trim();
+          map.set(trimmedBarcode, { product, variant });
+          map.set(trimmedBarcode.toLowerCase(), { product, variant });
         }
         if (variant.sku) {
           map.set(variant.sku.trim().toLowerCase(), { product, variant });
@@ -931,10 +933,10 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       const lower = code.toLowerCase();
 
       const formatAddedLabel = (name: string, variantLabel: string) =>
-        variantLabel ? `Added: ${name} (${variantLabel})` : `Added: ${name}`;
+        variantLabel ? `+1 ${name} (${variantLabel})` : `+1 ${name}`;
 
       // 1. Instant < 1ms O(1) lookup against local IndexedDB-backed branch catalog
-      const localMatch = barcodeIndex.get(lower);
+      const localMatch = barcodeIndex.get(code) ?? barcodeIndex.get(lower);
       if (localMatch) {
         const { product, variant } = localMatch;
         const variantId = variant.id ?? variant.sku;
