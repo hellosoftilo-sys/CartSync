@@ -30,52 +30,56 @@ function buildInvoiceBars(value: string): number[] {
   return bars;
 }
 
-export function ThermalReceiptModal({
-  order,
-  onClose,
-}: ThermalReceiptModalProps) {
-  const [paperWidth, setPaperWidth] = useState<"80mm" | "58mm">("80mm");
-  const [hydratedOrder, setHydratedOrder] = useState<IOrder | null>(null);
-  const [isLoadingItems, setIsLoadingItems] = useState(false);
+export interface ThermalReceiptPaperProps {
+  order: IOrder;
+  paperWidth: "80mm" | "58mm";
+  isLoadingItems?: boolean;
+}
 
-  const activeOrder =
-    hydratedOrder && hydratedOrder.id === order?.id ? hydratedOrder : order;
+export function getThermalReceiptWhatsAppUrl(
+  order: IOrder,
+  resolvedInvoice: string
+): string {
+  const items = Array.isArray(order.items) ? order.items : [];
+  const lines = [
+    `*${siteConfig.appName}*`,
+    order.branchName
+      ? `${order.branchName}${order.branchCode ? ` (${order.branchCode})` : ""}`
+      : "",
+    `Invoice: ${resolvedInvoice}`,
+    `Date: ${new Date(order.createdAt || Date.now()).toLocaleString()}`,
+    order.customerName ? `Customer: ${order.customerName}` : "",
+    "---",
+    ...items.map((it) => {
+      const variant = [it.size, it.color].filter(Boolean).join(" / ");
+      return `${it.productName}${variant ? ` (${variant})` : ""} x${it.quantity} = ${formatBdt(it.totalPrice ?? it.unitPrice * it.quantity)}`;
+    }),
+    "---",
+    `Total: *${formatBdt(order.grandTotal)}*`,
+    `Thank you for shopping with ${siteConfig.appName}!`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  useEffect(() => {
-    if (!order) return;
-    if (Array.isArray(order.items) && order.items.length > 0) return;
-    let cancelled = false;
-    const loadFullOrder = async () => {
-      setIsLoadingItems(true);
-      try {
-        if (order.id && !order.id.startsWith("off_")) {
-          const byId = await getOrderByIdAction(order.id);
-          if (!cancelled && byId.success && byId.data) {
-            setHydratedOrder(byId.data);
-            return;
-          }
-        }
-        const invoice = order.invoiceNumber || order.invoiceNo || "";
-        if (invoice) {
-          const res = await getOrderByInvoiceAction(invoice);
-          if (!cancelled && res.success && res.data) {
-            setHydratedOrder(res.data);
-          }
-        }
-      } finally {
-        if (!cancelled) setIsLoadingItems(false);
-      }
-    };
-    void loadFullOrder();
-    return () => {
-      cancelled = true;
-    };
-  }, [order]);
+  const rawPhone = (order.customerPhone || "").replace(/[^0-9]/g, "");
+  const phone =
+    rawPhone.length === 11 && rawPhone.startsWith("01")
+      ? `88${rawPhone}`
+      : rawPhone;
+  return phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(lines)}`
+    : `https://wa.me/?text=${encodeURIComponent(lines)}`;
+}
 
+export function ThermalReceiptPaper({
+  order: activeOrder,
+  paperWidth,
+  isLoadingItems = false,
+}: ThermalReceiptPaperProps) {
   const resolvedInvoice =
-    activeOrder?.invoiceNumber ||
-    activeOrder?.invoiceNo ||
-    activeOrder?.id ||
+    activeOrder.invoiceNumber ||
+    activeOrder.invoiceNo ||
+    activeOrder.id ||
     "";
 
   const bars = useMemo(
@@ -83,15 +87,13 @@ export function ThermalReceiptModal({
     [resolvedInvoice]
   );
 
-  if (!activeOrder) return null;
-
   const items = Array.isArray(activeOrder.items) ? activeOrder.items : [];
   const payments = Array.isArray(activeOrder.payments)
     ? activeOrder.payments
     : [];
   const totalBarWidth = bars.reduce((sum, w) => sum + w * 2, 0);
 
-  const receiptContent = (
+  return (
     <div
       className={`mx-auto bg-white p-4 font-mono text-[11px] leading-relaxed text-slate-900 shadow-sm print:mx-auto print:p-2 print:shadow-none ${
         paperWidth === "58mm"
@@ -312,36 +314,80 @@ export function ThermalReceiptModal({
       </div>
     </div>
   );
+}
+
+export function ThermalReceiptModal({
+  order,
+  onClose,
+}: ThermalReceiptModalProps) {
+  const [paperWidth, setPaperWidth] = useState<"80mm" | "58mm">("80mm");
+  const [hydratedOrder, setHydratedOrder] = useState<IOrder | null>(null);
+  const [isLoadingItems, setIsLoadingItems] = useState(false);
+
+  const activeOrder =
+    hydratedOrder && hydratedOrder.id === order?.id ? hydratedOrder : order;
+
+  useEffect(() => {
+    if (!order) return;
+    if (Array.isArray(order.items) && order.items.length > 0) return;
+    let cancelled = false;
+    const loadFullOrder = async () => {
+      setIsLoadingItems(true);
+      try {
+        if (order.id && !order.id.startsWith("off_")) {
+          const byId = await getOrderByIdAction(order.id);
+          if (!cancelled && byId.success && byId.data) {
+            setHydratedOrder(byId.data);
+            return;
+          }
+        }
+        const invoice = order.invoiceNumber || order.invoiceNo || "";
+        if (invoice) {
+          const res = await getOrderByInvoiceAction(invoice);
+          if (!cancelled && res.success && res.data) {
+            setHydratedOrder(res.data);
+          }
+        }
+      } finally {
+        if (!cancelled) setIsLoadingItems(false);
+      }
+    };
+    void loadFullOrder();
+    return () => {
+      cancelled = true;
+    };
+  }, [order]);
+
+  useEffect(() => {
+    if (!order) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [order, onClose]);
+
+  if (!activeOrder) return null;
+
+  const resolvedInvoice =
+    activeOrder.invoiceNumber ||
+    activeOrder.invoiceNo ||
+    activeOrder.id ||
+    "";
+
+  const receiptContent = (
+    <ThermalReceiptPaper
+      order={activeOrder}
+      paperWidth={paperWidth}
+      isLoadingItems={isLoadingItems}
+    />
+  );
 
   const handleWhatsAppShare = () => {
-    const lines = [
-      `*${siteConfig.appName}*`,
-      activeOrder.branchName
-        ? `${activeOrder.branchName}${activeOrder.branchCode ? ` (${activeOrder.branchCode})` : ""}`
-        : "",
-      `Invoice: ${resolvedInvoice}`,
-      `Date: ${new Date(activeOrder.createdAt || Date.now()).toLocaleString()}`,
-      activeOrder.customerName ? `Customer: ${activeOrder.customerName}` : "",
-      "---",
-      ...items.map((it) => {
-        const variant = [it.size, it.color].filter(Boolean).join(" / ");
-        return `${it.productName}${variant ? ` (${variant})` : ""} x${it.quantity} = ${formatBdt(it.totalPrice ?? it.unitPrice * it.quantity)}`;
-      }),
-      "---",
-      `Total: *${formatBdt(activeOrder.grandTotal)}*`,
-      `Thank you for shopping with ${siteConfig.appName}!`,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const rawPhone = (activeOrder.customerPhone || "").replace(/[^0-9]/g, "");
-    const phone =
-      rawPhone.length === 11 && rawPhone.startsWith("01")
-        ? `88${rawPhone}`
-        : rawPhone;
-    const url = phone
-      ? `https://wa.me/${phone}?text=${encodeURIComponent(lines)}`
-      : `https://wa.me/?text=${encodeURIComponent(lines)}`;
+    const url = getThermalReceiptWhatsAppUrl(activeOrder, resolvedInvoice);
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
@@ -407,32 +453,46 @@ export function ThermalReceiptModal({
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:pb-3 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-            >
-              Close
-            </button>
-            <button
-              type="button"
               onClick={handleWhatsAppShare}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              WhatsApp
+              Share on WhatsApp
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90"
             >
               <Printer className="h-3.5 w-3.5" />
               Print Receipt
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+            >
+              New Sale (Esc / Enter)
             </button>
           </div>
         </div>
       </div>
 
-      <PrintPortal>{receiptContent}</PrintPortal>
+      <PrintPortal>
+        <style>{`
+          @media print {
+            @page {
+              size: ${paperWidth} auto;
+              margin: 0;
+            }
+            body {
+              margin: 0;
+              padding: 0;
+            }
+          }
+        `}</style>
+        {receiptContent}
+      </PrintPortal>
     </>
   );
 }

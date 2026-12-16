@@ -15,16 +15,16 @@ export interface LabelPaperPresetOption {
 
 export const LABEL_PAPER_PRESETS: LabelPaperPresetOption[] = [
   {
-    id: "38x25",
-    label: "38mm × 25mm (Thermal Roll - Standard)",
-    shortLabel: "38×25mm Thermal",
-    description: "Standard single-column thermal barcode roll",
+    id: "50x30",
+    label: "50mm × 30mm (Thermal Hang-Tag - Default)",
+    shortLabel: "50×30mm Hang-Tag",
+    description: "Standard apparel hang-tag thermal roll",
   },
   {
-    id: "50x30",
-    label: "50mm × 30mm (Thermal Hang-Tag Roll)",
-    shortLabel: "50×30mm Hang-Tag",
-    description: "Wide apparel hang-tag thermal roll",
+    id: "38x25",
+    label: "38mm × 25mm (Thermal Roll - Compact)",
+    shortLabel: "38×25mm Thermal",
+    description: "Compact single-column thermal barcode roll",
   },
   {
     id: "a4",
@@ -148,22 +148,27 @@ export function StickerLabelCard({
   }, [modules, barHeight]);
 
   const isCompact = preset === "38x25";
+  const is50x30 = preset === "50x30";
 
   const sizeClass = isPreview
     ? preset === "38x25"
       ? "w-[228px] min-h-[150px] p-2.5"
-      : preset === "50x30"
+      : is50x30
         ? "w-[280px] min-h-[168px] p-3"
         : "w-[240px] min-h-[158px] p-3"
     : preset === "38x25"
       ? "w-[38mm] h-[25mm] px-[2mm] py-[1.4mm]"
-      : preset === "50x30"
-        ? "w-[50mm] h-[30mm] px-[2.5mm] py-[1.8mm]"
+      : is50x30
+        ? "barcode-label-50x30"
         : "w-full min-h-[34mm] p-[2.5mm]";
+
+  const secondLineText = variantLabel
+    ? `${productName || "Unnamed Garment"} • ${variantLabel}`
+    : productName || "Unnamed Garment";
 
   return (
     <div
-      className={`box-border flex flex-col justify-between overflow-hidden bg-white text-black ${
+      className={`box-border flex flex-col items-center justify-between overflow-hidden bg-white text-black ${
         isPreview
           ? "mx-auto rounded-lg border-2 border-dashed border-slate-300 shadow-xs"
           : preset === "a4"
@@ -171,11 +176,11 @@ export function StickerLabelCard({
             : ""
       } ${sizeClass}`}
     >
-      {/* Header: Store Name & Garment Title */}
-      <div className="text-center leading-tight">
+      {/* Top Line: Store Name (8pt bold uppercase) & Second Line: Product + Size/Color (7.5pt medium) */}
+      <div className="w-full text-center leading-tight">
         {storeName.trim() && (
           <p
-            className={`truncate font-extrabold uppercase tracking-[0.12em] text-black ${
+            className={`truncate font-bold uppercase tracking-[0.1em] text-black ${
               isCompact && !isPreview ? "text-[6.5pt]" : "text-[8pt]"
             }`}
           >
@@ -183,40 +188,16 @@ export function StickerLabelCard({
           </p>
         )}
         <p
-          className={`mt-0.5 truncate font-bold text-black ${
-            isCompact && !isPreview ? "text-[7.5pt]" : "text-[9pt]"
+          className={`mt-0.5 truncate font-medium text-black ${
+            isCompact && !isPreview ? "text-[6.5pt]" : "text-[7.5pt]"
           }`}
         >
-          {productName || "Unnamed Garment"}
+          {secondLineText}
         </p>
       </div>
 
-      {/* Meta Row: Size Pill & Price */}
-      {(variantLabel || showPrice) && (
-        <div className="my-0.5 flex items-center justify-center gap-1.5">
-          {variantLabel && (
-            <span
-              className={`inline-block max-w-[65%] truncate rounded-full border border-black bg-black px-2 py-[1px] font-bold uppercase tracking-wide text-white ${
-                isCompact && !isPreview ? "text-[6pt]" : "text-[7.5pt]"
-              }`}
-            >
-              {variantLabel}
-            </span>
-          )}
-          {showPrice && (
-            <span
-              className={`font-extrabold tabular-nums text-black ${
-                isCompact && !isPreview ? "text-[8pt]" : "text-[9.5pt]"
-              }`}
-            >
-              {formatBdt(price || 0)}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Code 128 Barcode SVG */}
-      <div className="flex flex-col items-center">
+      {/* Center: Crisp Code 128 Barcode SVG (~11mm) + 7pt monospace number */}
+      <div className="flex w-full flex-col items-center">
         <svg
           viewBox={`0 0 ${svgWidth} ${barHeight}`}
           className={`w-full ${
@@ -237,17 +218,25 @@ export function StickerLabelCard({
           {bars}
         </svg>
 
-        <div
-          className={`mt-0.5 flex w-full items-center justify-between gap-1 font-mono font-semibold text-black ${
+        <p
+          className={`mt-0.5 w-full truncate text-center font-mono font-semibold leading-none text-black ${
             isCompact && !isPreview ? "text-[5.5pt]" : "text-[7pt]"
           }`}
         >
-          <span className="truncate">{codeValue}</span>
-          {sku && sku !== codeValue && (
-            <span className="truncate text-black/80">{sku}</span>
-          )}
-        </div>
+          {codeValue}
+        </p>
       </div>
+
+      {/* Bottom Line: Selling Price (9.5pt extra-bold, e.g. MRP: ৳2,490) */}
+      {showPrice && (
+        <p
+          className={`w-full truncate text-center font-extrabold leading-none tabular-nums text-black ${
+            isCompact && !isPreview ? "text-[8pt]" : "text-[9.5pt]"
+          }`}
+        >
+          MRP: {formatBdt(price || 0)}
+        </p>
+      )}
     </div>
   );
 }
@@ -277,20 +266,53 @@ export function BarcodeStickerPrint({
 }: BarcodeStickerPrintProps) {
   const safeQty = Math.max(1, Math.min(500, Math.floor(printQty || 1)));
 
-  const pageCss =
+  const printStyles =
     preset === "38x25"
-      ? "@page { size: 38mm 25mm; margin: 0; }"
+      ? `
+        @media print {
+          @page { size: 38mm 25mm; margin: 0; }
+          body { margin: 0; padding: 0; }
+        }
+      `
       : preset === "50x30"
-        ? "@page { size: 50mm 30mm; margin: 0; }"
-        : "@page { size: A4 portrait; margin: 10mm; }";
+        ? `
+          @media print {
+            @page {
+              size: 50mm 30mm;
+              margin: 0;
+            }
+            body {
+              margin: 0;
+              padding: 0;
+            }
+            .barcode-label-50x30 {
+              width: 50mm;
+              height: 30mm;
+              padding: 1.5mm 2mm;
+              box-sizing: border-box;
+              page-break-after: always;
+              break-after: page;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              justify-content: space-between;
+              overflow: hidden;
+            }
+            .barcode-label-50x30:last-child {
+              page-break-after: auto;
+              break-after: auto;
+            }
+          }
+        `
+        : `
+          @media print {
+            @page { size: A4 portrait; margin: 10mm; }
+          }
+        `;
 
   return (
     <PrintPortal>
-      <style>{`
-        @media print {
-          ${pageCss}
-        }
-      `}</style>
+      <style>{printStyles}</style>
 
       {preset === "a4" ? (
         <div className="grid grid-cols-3 gap-[4mm] bg-white p-0 text-black">
@@ -312,6 +334,22 @@ export function BarcodeStickerPrint({
             </div>
           ))}
         </div>
+      ) : preset === "50x30" ? (
+        <div className="bg-white text-black">
+          {Array.from({ length: safeQty }).map((_, idx) => (
+            <StickerLabelCard
+              key={idx}
+              storeName={storeName}
+              productName={productName}
+              variantLabel={variantLabel}
+              sku={sku}
+              barcode={barcode}
+              price={price}
+              showPrice={showPrice}
+              preset={preset}
+            />
+          ))}
+        </div>
       ) : (
         <div className="bg-white text-black">
           {Array.from({ length: safeQty }).map((_, idx) => {
@@ -320,8 +358,8 @@ export function BarcodeStickerPrint({
               <div
                 key={idx}
                 style={{
-                  width: preset === "38x25" ? "38mm" : "50mm",
-                  height: preset === "38x25" ? "25mm" : "30mm",
+                  width: "38mm",
+                  height: "25mm",
                   breakAfter: isLast ? "auto" : "page",
                   pageBreakAfter: isLast ? "auto" : "always",
                 }}

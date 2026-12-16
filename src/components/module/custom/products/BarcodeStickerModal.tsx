@@ -42,7 +42,7 @@ function BarcodeStickerModalContent({
   const [sizeLabel, setSizeLabel] = useState<string>(variantLabel ?? "");
   const [unitPrice, setUnitPrice] = useState<string>(String(price || 0));
   const [showPrice, setShowPrice] = useState<boolean>(true);
-  const [preset, setPreset] = useState<LabelPaperPreset>("38x25");
+  const [preset, setPreset] = useState<LabelPaperPreset>("50x30");
 
   const parsedPrice = Number(unitPrice);
   const effectivePrice = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0;

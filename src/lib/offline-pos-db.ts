@@ -9,13 +9,16 @@ import type { ICustomer } from "../services/commerce/customer.service";
 import type { IOrder, IPosCheckoutDto } from "../services/commerce/order.service";
 
 const DB_NAME = "cartsync_offline_pos";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export const STORE_POS_CATALOG = "pos_catalog";
 export const STORE_OFFLINE_ORDERS_QUEUE = "offline_orders_queue";
 export const STORE_LOCAL_STOCK_DELTAS = "local_stock_deltas";
 export const STORE_BRANCHES = "branches";
 export const STORE_POS_SESSION_STATE = "pos_session_state";
+export const STORE_RECENT_RECEIPTS = "recent_receipts";
+
+const RECEIPT_SESSION_PREFIX = "cartsync_receipt_";
 
 const POS_SESSION_KEY = "active_session";
 const ACTIVE_BRANCH_STORAGE_KEY = "cartsync_pos_active_branch_id";
@@ -122,6 +125,16 @@ function openOfflineDb(): Promise<IDBDatabase> {
 
       if (!db.objectStoreNames.contains(STORE_POS_SESSION_STATE)) {
         db.createObjectStore(STORE_POS_SESSION_STATE, { keyPath: "key" });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_RECENT_RECEIPTS)) {
+        const receiptStore = db.createObjectStore(STORE_RECENT_RECEIPTS, {
+          keyPath: "id",
+        });
+        receiptStore.createIndex("invoiceNumber", "invoiceNumber", {
+          unique: false,
+        });
+        receiptStore.createIndex("cachedAt", "cachedAt", { unique: false });
       }
     };
 
@@ -679,4 +692,120 @@ export function applyStockDeltasToProducts(
       };
     }),
   }));
+}
+
+interface CachedReceiptRecord {
+  id: string;
+  invoiceNumber: string;
+  cachedAt: string;
+  order: IOrder;
+}
+
+export async function cacheReceiptOrder(order: IOrder): Promise<void> {
+  if (!order) return;
+  const keyId = order.id || order.invoiceNumber || order.invoiceNo || "";
+  if (!keyId) return;
+  const invoiceNumber = order.invoiceNumber || order.invoiceNo || keyId;
+
+  // 1. Instant synchronous sessionStorage cache (< 1ms read)
+  if (typeof window !== "undefined" && typeof window.sessionStorage !== "undefined") {
+    try {
+      const serialized = JSON.stringify(order);
+      window.sessionStorage.setItem(`${RECEIPT_SESSION_PREFIX}${keyId}`, serialized);
+      if (invoiceNumber && invoiceNumber !== keyId) {
+        window.sessionStorage.setItem(
+          `${RECEIPT_SESSION_PREFIX}${invoiceNumber}`,
+          serialized
+        );
+      }
+    } catch {
+      // Ignore sessionStorage quota errors
+    }
+  }
+
+  // 2. Persistent IndexedDB recent_receipts cache
+  if (!isIndexedDbAvailable()) return;
+  try {
+    const db = await openOfflineDb();
+    const tx = db.transaction(STORE_RECENT_RECEIPTS, "readwrite");
+    const store = tx.objectStore(STORE_RECENT_RECEIPTS);
+    const record: CachedReceiptRecord = {
+      id: keyId,
+      invoiceNumber,
+      cachedAt: new Date().toISOString(),
+      order,
+    };
+    store.put(record);
+    await waitForTx(tx);
+  } catch {
+    // Ignore IndexedDB write errors
+  }
+}
+
+export async function getCachedReceiptOrder(
+  idOrInvoice: string
+): Promise<IOrder | null> {
+  const key = decodeURIComponent(idOrInvoice || "").trim();
+  if (!key) return null;
+
+  // 1. Instant sessionStorage check (< 1ms)
+  if (typeof window !== "undefined" && typeof window.sessionStorage !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(`${RECEIPT_SESSION_PREFIX}${key}`);
+      if (raw) {
+        return JSON.parse(raw) as IOrder;
+      }
+    } catch {
+      // Ignore sessionStorage parse errors
+    }
+  }
+
+  if (!isIndexedDbAvailable()) return null;
+
+  // 2. Check IndexedDB recent_receipts (by id or invoiceNumber)
+  try {
+    const db = await openOfflineDb();
+    const tx = db.transaction(
+      [STORE_RECENT_RECEIPTS, STORE_OFFLINE_ORDERS_QUEUE],
+      "readonly"
+    );
+    const receiptStore = tx.objectStore(STORE_RECENT_RECEIPTS);
+    const byId = await txRequest<CachedReceiptRecord | undefined>(
+      receiptStore.get(key)
+    );
+    if (byId?.order) {
+      return byId.order;
+    }
+
+    const invoiceIdx = receiptStore.index("invoiceNumber");
+    const byInvoice = await txRequest<CachedReceiptRecord | undefined>(
+      invoiceIdx.get(key)
+    );
+    if (byInvoice?.order) {
+      return byInvoice.order;
+    }
+
+    // 3. Check offline_orders_queue (by clientOrderId or offlineReceiptNo)
+    const queueStore = tx.objectStore(STORE_OFFLINE_ORDERS_QUEUE);
+    const queuedDirect = await txRequest<IOfflineOrderQueueItem | undefined>(
+      queueStore.get(key)
+    );
+    if (queuedDirect?.receiptOrder) {
+      return queuedDirect.receiptOrder;
+    }
+
+    const allQueued = await txRequest<IOfflineOrderQueueItem[]>(
+      queueStore.getAll()
+    );
+    const matchedQueued = allQueued.find(
+      (q) => q.clientOrderId === key || q.offlineReceiptNo === key
+    );
+    if (matchedQueued?.receiptOrder) {
+      return matchedQueued.receiptOrder;
+    }
+  } catch {
+    // Ignore IndexedDB read errors
+  }
+
+  return null;
 }

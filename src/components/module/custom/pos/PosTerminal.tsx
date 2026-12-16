@@ -57,6 +57,7 @@ import {
 } from "../../../../services/commerce/marketing.service";
 import {
   applyStockDeltasToProducts,
+  cacheReceiptOrder,
   enqueueOfflineOrder,
   generateClientOrderId,
   generateOfflineReceiptNo,
@@ -1695,6 +1696,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         status: "PENDING",
         receiptOrder: offlineOrder,
       });
+      void cacheReceiptOrder(offlineOrder);
 
       await refreshLocalDeltas();
       await refreshQueue();
@@ -1776,11 +1778,14 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         }))
       );
 
-      setPaymentModalOpen(false);
-      setCompletedOrder({
+      const completedReceipt: IOrder = {
         ...res.data,
         changeAmount: res.data.changeAmount ?? cashReturn,
-      });
+      };
+      void cacheReceiptOrder(completedReceipt);
+
+      setPaymentModalOpen(false);
+      setCompletedOrder(completedReceipt);
       setCart([]);
       setCustomerPhone("");
       setCustomerName("");

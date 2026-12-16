@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ArrowLeftRight,
   Barcode,
+  Camera,
   Check,
   CheckCircle2,
   Loader2,
@@ -21,6 +23,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import type { CameraScanResult } from "../module/custom/pos/CameraBarcodeScannerModal";
+
+const CameraBarcodeScannerModal = dynamic(
+  () =>
+    import("../module/custom/pos/CameraBarcodeScannerModal").then(
+      (m) => m.CameraBarcodeScannerModal
+    ),
+  { ssr: false }
+);
 import { siteConfig } from "../../config/site.config";
 import { useBranch } from "../../context/BranchContext";
 import { formatBdt } from "../../lib/formatters";
@@ -60,6 +71,7 @@ interface SelectedReturnLine {
   variantId: string;
   productName: string;
   sku: string;
+  barcode: string;
   size: string | null;
   color: string | null;
   unitPrice: number;
@@ -69,6 +81,64 @@ interface SelectedReturnLine {
   selected: boolean;
   quantity: number;
   condition: ReturnCondition;
+  verifiedByScan?: boolean;
+}
+
+let sharedReturnAudioCtx: AudioContext | null = null;
+
+function playReturnTone(kind: "success" | "warning" | "error") {
+  try {
+    if (typeof window === "undefined") return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedReturnAudioCtx) {
+      sharedReturnAudioCtx = new AudioCtx();
+    }
+    if (sharedReturnAudioCtx.state === "suspended") {
+      void sharedReturnAudioCtx.resume();
+    }
+    const ctx = sharedReturnAudioCtx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    if (kind === "success") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(1046.5, now);
+      osc.frequency.setValueAtTime(1318.5, now + 0.05);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    } else if (kind === "warning") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.setValueAtTime(440, now + 0.08);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } else {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.setValueAtTime(170, now + 0.1);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+  } catch {
+    // Ignore audio errors when blocked by browser policy
+  }
 }
 
 interface ReplacementLine {
@@ -198,8 +268,10 @@ function buildReturnLines(order: IOrder | null): SelectedReturnLine[] {
   return items.map((item, idx) => {
     const rawItem = item as IOrderItem & {
       name?: string;
+      barcode?: string;
       variant?: {
         sku?: string;
+        barcode?: string;
         size?: string | null;
         color?: string | null;
         attributes?: Record<string, string> | null;
@@ -225,12 +297,14 @@ function buildReturnLines(order: IOrder | null): SelectedReturnLine[] {
       rawItem.variant?.product?.name ||
       "Garment Item";
     const sku = item.sku || rawItem.variant?.sku || "";
+    const barcode = rawItem.barcode || rawItem.variant?.barcode || "";
     return {
       key: getItemKey(item, idx),
       orderItemId: item.id,
       variantId: item.variantId,
       productName,
       sku,
+      barcode,
       size,
       color,
       unitPrice: Number(item.unitPrice || 0),
@@ -240,6 +314,7 @@ function buildReturnLines(order: IOrder | null): SelectedReturnLine[] {
       selected: false,
       quantity: returnable > 0 ? 1 : 0,
       condition: "RESELLABLE",
+      verifiedByScan: false,
     };
   });
 }
@@ -275,6 +350,16 @@ function ExchangeReturnModalContent({
     buildReturnLines(initialOrder)
   );
 
+  // Step 2: Barcode Scan Verification for Returned Items
+  const [returnBarcodeQuery, setReturnBarcodeQuery] = useState("");
+  const [isVerifyingReturnBarcode, setIsVerifyingReturnBarcode] =
+    useState(false);
+  const [returnScanFeedback, setReturnScanFeedback] = useState<{
+    type: "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
+  const [returnCameraOpen, setReturnCameraOpen] = useState(false);
+
   // Step 3: Replacement Garment Search & Live Branch Inventory
   const [catalogProducts, setCatalogProducts] = useState<IProduct[]>(
     preloadedProducts ?? []
@@ -300,6 +385,7 @@ function ExchangeReturnModalContent({
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
   const invoiceInputRef = useRef<HTMLInputElement>(null);
+  const returnBarcodeInputRef = useRef<HTMLInputElement>(null);
   const replacementInputRef = useRef<HTMLInputElement>(null);
 
   const effectiveBranchId = useMemo(() => {
@@ -367,9 +453,9 @@ function ExchangeReturnModalContent({
     };
   }, [initialOrder, hydrateOrderDetails]);
 
-  // Load branch products when entering Step 3 if not preloaded
+  // Load branch products when entering Step 2 or Step 3 if not preloaded
   useEffect(() => {
-    if (step !== 3) return;
+    if (step !== 2 && step !== 3) return;
     if (catalogProducts.length > 0) return;
     let cancelled = false;
     const loadCatalog = async () => {
@@ -395,10 +481,163 @@ function ExchangeReturnModalContent({
   useEffect(() => {
     if (step === 1) {
       requestAnimationFrame(() => invoiceInputRef.current?.focus());
+    } else if (step === 2 && !returnCameraOpen) {
+      requestAnimationFrame(() => returnBarcodeInputRef.current?.focus());
     } else if (step === 3) {
       requestAnimationFrame(() => replacementInputRef.current?.focus());
     }
-  }, [step]);
+  }, [step, returnCameraOpen]);
+
+  // O(1) barcode/SKU -> variant lookup for resolving hang-tag barcodes to invoice lines
+  const catalogBarcodeMap = useMemo(() => {
+    const map = new Map<string, { variantId: string; sku: string }>();
+    for (const product of catalogProducts) {
+      for (const variant of product.variants ?? []) {
+        const entry = { variantId: variant.id ?? variant.sku, sku: variant.sku };
+        if (variant.barcode) {
+          map.set(variant.barcode.trim().toLowerCase(), entry);
+        }
+        if (variant.sku) {
+          map.set(variant.sku.trim().toLowerCase(), entry);
+        }
+      }
+    }
+    return map;
+  }, [catalogProducts]);
+
+  const verifyAndIncrementReturnBarcode = useCallback(
+    async (rawCode: string): Promise<CameraScanResult> => {
+      const code = rawCode.trim();
+      if (!code) {
+        return { ok: false, message: "Empty barcode read." };
+      }
+      const lower = code.toLowerCase();
+
+      // 1. Direct match against invoice line barcode or SKU
+      let matchedLine = returnLines.find(
+        (line) =>
+          (line.barcode && line.barcode.trim().toLowerCase() === lower) ||
+          (line.sku && line.sku.trim().toLowerCase() === lower)
+      );
+
+      // 2. Resolve via local catalog barcode map (e.g. hang-tag EAN-13 -> variantId)
+      if (!matchedLine) {
+        const catalogHit = catalogBarcodeMap.get(lower);
+        if (catalogHit) {
+          matchedLine = returnLines.find(
+            (line) =>
+              line.variantId === catalogHit.variantId ||
+              (line.sku &&
+                line.sku.trim().toLowerCase() ===
+                  catalogHit.sku.trim().toLowerCase())
+          );
+        }
+      }
+
+      // 3. Fallback to backend barcode lookup if missing from local catalog
+      if (!matchedLine && effectiveBranchId) {
+        try {
+          const res = await lookupProductByCodeAction(code, effectiveBranchId);
+          if (res.success && res.data) {
+            const scanned = res.data;
+            const scannedVariantId = scanned.variantId ?? scanned.id;
+            const scannedSku = scanned.sku?.trim().toLowerCase() ?? "";
+            matchedLine = returnLines.find(
+              (line) =>
+                (scannedVariantId && line.variantId === scannedVariantId) ||
+                (scannedSku && line.sku.trim().toLowerCase() === scannedSku)
+            );
+          }
+        } catch {
+          // Ignore network errors and fall through to mismatch alert
+        }
+      }
+
+      if (!matchedLine) {
+        playReturnTone("error");
+        const invLabel = activeOrder?.invoiceNumber
+          ? activeOrder.invoiceNumber.startsWith("#")
+            ? activeOrder.invoiceNumber
+            : `#${activeOrder.invoiceNumber}`
+          : "#";
+        setReturnScanFeedback({
+          type: "error",
+          message: `Item not found on Invoice ${invLabel} — Please verify the tag!`,
+        });
+        return {
+          ok: false,
+          message: `Not on Invoice ${invLabel}`,
+        };
+      }
+
+      if (
+        matchedLine.returnableQty <= 0 ||
+        (matchedLine.selected &&
+          matchedLine.quantity >= matchedLine.returnableQty)
+      ) {
+        playReturnTone("warning");
+        const msg =
+          "All purchased units of this item are already selected for return.";
+        setReturnScanFeedback({
+          type: "warning",
+          message: msg,
+        });
+        return { ok: false, message: msg };
+      }
+
+      const nextQty = matchedLine.selected ? matchedLine.quantity + 1 : 1;
+      const targetKey = matchedLine.key;
+      setReturnLines((prev) =>
+        prev.map((line) =>
+          line.key === targetKey
+            ? {
+                ...line,
+                selected: true,
+                quantity: nextQty,
+                verifiedByScan: true,
+              }
+            : line
+        )
+      );
+
+      playReturnTone("success");
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        try {
+          navigator.vibrate(60);
+        } catch {
+          // Ignore vibration errors
+        }
+      }
+
+      const itemLabel = matchedLine.size
+        ? `${matchedLine.productName} (${matchedLine.size})`
+        : matchedLine.productName;
+      setReturnScanFeedback({
+        type: "success",
+        message: `Verified from Invoice • Returning ${nextQty} of ${matchedLine.returnableQty} — ${itemLabel}`,
+      });
+
+      return {
+        ok: true,
+        message: `+1 ${itemLabel} (${nextQty}/${matchedLine.returnableQty})`,
+      };
+    },
+    [activeOrder, catalogBarcodeMap, effectiveBranchId, returnLines]
+  );
+
+  const handleReturnBarcodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = returnBarcodeQuery.trim();
+    if (!code || isVerifyingReturnBarcode) return;
+    setIsVerifyingReturnBarcode(true);
+    try {
+      await verifyAndIncrementReturnBarcode(code);
+      setReturnBarcodeQuery("");
+      requestAnimationFrame(() => returnBarcodeInputRef.current?.focus());
+    } finally {
+      setIsVerifyingReturnBarcode(false);
+    }
+  };
 
   const handleSearchOrders = useCallback(
     async (e?: React.FormEvent) => {
@@ -1178,7 +1417,11 @@ function ExchangeReturnModalContent({
                   {!initialOrder && (
                     <button
                       type="button"
-                      onClick={() => setStep(1)}
+                      onClick={() => {
+                        setReturnScanFeedback(null);
+                        setReturnBarcodeQuery("");
+                        setStep(1);
+                      }}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-primary)] hover:underline"
                     >
                       <RotateCcw className="h-3 w-3" />
@@ -1186,6 +1429,71 @@ function ExchangeReturnModalContent({
                     </button>
                   )}
                 </div>
+
+                {/* Barcode Scan Verification Bar (Hardware Scanner + Mobile Camera) */}
+                {!isHydratingOrder && returnLines.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                    <form
+                      onSubmit={(e) => void handleReturnBarcodeSubmit(e)}
+                      className="flex items-center gap-2"
+                    >
+                      <div className="relative flex-1">
+                        <Barcode className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          ref={returnBarcodeInputRef}
+                          type="text"
+                          value={returnBarcodeQuery}
+                          onChange={(e) => setReturnBarcodeQuery(e.target.value)}
+                          placeholder="Scan Returned Item Barcode or SKU..."
+                          className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={
+                          isVerifyingReturnBarcode || !returnBarcodeQuery.trim()
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700 dark:hover:bg-slate-600"
+                      >
+                        {isVerifyingReturnBarcode ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          "Verify"
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReturnCameraOpen(true)}
+                        title="Scan returned item with camera"
+                        aria-label="Scan returned item with camera"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Camera className="h-4 w-4 text-[var(--color-primary)]" />
+                        <span className="hidden sm:inline">Camera</span>
+                      </button>
+                    </form>
+
+                    {returnScanFeedback && (
+                      <div
+                        role="alert"
+                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                          returnScanFeedback.type === "success"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : returnScanFeedback.type === "warning"
+                              ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300"
+                              : "border-red-200 bg-red-50 text-red-700 dark:border-red-800/70 dark:bg-red-950/60 dark:text-red-300"
+                        }`}
+                      >
+                        {returnScanFeedback.type === "success" ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                        )}
+                        <span className="flex-1">{returnScanFeedback.message}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {isHydratingOrder ? (
                   <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-500">
@@ -1204,9 +1512,11 @@ function ExchangeReturnModalContent({
                         <div
                           key={line.key}
                           className={`rounded-xl border p-3.5 transition-colors ${
-                            line.selected
-                              ? "border-[var(--color-primary)] bg-[var(--color-primary)]/5"
-                              : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                            line.verifiedByScan && line.selected
+                              ? "border-emerald-400 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/30"
+                              : line.selected
+                                ? "border-[var(--color-primary)] bg-[var(--color-primary)]/5"
+                                : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
                           } ${disabled ? "opacity-55" : ""}`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1231,6 +1541,13 @@ function ExchangeReturnModalContent({
                                   {line.color && (
                                     <span className="text-[11px] text-slate-500">
                                       {line.color}
+                                    </span>
+                                  )}
+                                  {line.verifiedByScan && line.selected && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200">
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      Verified from Invoice • Returning{" "}
+                                      {line.quantity} of {line.returnableQty}
                                     </span>
                                   )}
                                 </div>
@@ -1792,6 +2109,15 @@ function ExchangeReturnModalContent({
       {/* 80mm Thermal Exchange Slip Print Portal */}
       {step === "DONE" && thermalExchangeSlip && (
         <PrintPortal>{thermalExchangeSlip}</PrintPortal>
+      )}
+
+      {/* Mobile Camera Barcode Scanner for Return Verification */}
+      {returnCameraOpen && (
+        <CameraBarcodeScannerModal
+          isOpen={returnCameraOpen}
+          onClose={() => setReturnCameraOpen(false)}
+          onScanCode={verifyAndIncrementReturnBarcode}
+        />
       )}
     </>
   );
