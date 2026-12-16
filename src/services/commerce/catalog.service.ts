@@ -53,6 +53,8 @@ export interface IProductVariant {
   branchInventory?: IVariantBranchInventory[];
   stockQty?: number;
   totalStock?: number;
+  availableStock?: number;
+  onlineAvailableStock?: number;
 }
 
 export interface IProduct {
@@ -69,6 +71,8 @@ export interface IProduct {
   galleryUrls?: string[];
   isOnlineVisible: boolean;
   isActive?: boolean;
+  stockQty?: number;
+  totalStock?: number;
   variants: IProductVariant[];
   createdAt?: string;
   updatedAt?: string;

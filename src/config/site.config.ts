@@ -88,7 +88,7 @@ export const siteConfig: ISiteConfig = {
   features: {
     allowPublicSignup: false,
     enableUserPortal: false,
-    enablePublicLanding: false,
+    enablePublicLanding: true,
     requirePasswordChangeOnFirstLogin: false,
   },
 };

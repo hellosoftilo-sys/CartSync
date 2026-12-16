@@ -27,6 +27,7 @@ import {
   Search,
   ShoppingCart,
   Store,
+  Tag,
   UserPlus,
   Wallet,
   X,
@@ -46,6 +47,10 @@ import {
   seedCacheIfStale,
 } from "../../../../lib/client-cache";
 import { formatBdt } from "../../../../lib/formatters";
+import {
+  validateCouponAction,
+  type ICouponValidationResult,
+} from "../../../../services/commerce/marketing.service";
 import {
   applyStockDeltasToProducts,
   enqueueOfflineOrder,
@@ -378,6 +383,13 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   // Cart Discount
   const [discountType, setDiscountType] = useState<"FLAT" | "PERCENT">("FLAT");
   const [discountValue, setDiscountValue] = useState("");
+
+  // Promo Code
+  const [promoInput, setPromoInput] = useState("");
+  const [isValidatingPromo, setIsValidatingPromo] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] =
+    useState<ICouponValidationResult | null>(null);
 
   // Payment Modal
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -1008,10 +1020,52 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     return Math.min(subtotal, val);
   }, [subtotal, discountType, discountValue]);
 
-  const grandTotal = useMemo(
-    () => Math.max(0, Number((subtotal - cartDiscountAmount).toFixed(2))),
-    [subtotal, cartDiscountAmount]
+  const promoDiscountAmount = useMemo(() => {
+    if (!appliedCoupon) return 0;
+    return Math.min(Math.max(0, subtotal - cartDiscountAmount), appliedCoupon.discountAmount);
+  }, [appliedCoupon, subtotal, cartDiscountAmount]);
+
+  const totalDiscountAmount = useMemo(
+    () => Math.min(subtotal, cartDiscountAmount + promoDiscountAmount),
+    [subtotal, cartDiscountAmount, promoDiscountAmount]
   );
+
+  const grandTotal = useMemo(
+    () => Math.max(0, Number((subtotal - totalDiscountAmount).toFixed(2))),
+    [subtotal, totalDiscountAmount]
+  );
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code || cart.length === 0) return;
+    setIsValidatingPromo(true);
+    setPromoError(null);
+    try {
+      const res = await validateCouponAction({
+        code,
+        subtotal,
+        channel: "POS",
+        customerPhone: customerPhone.trim() || undefined,
+      });
+      if (!res.success || !res.data || !res.data.valid) {
+        setAppliedCoupon(null);
+        setPromoError(
+          res.data?.message || res.message || "Invalid or expired code"
+        );
+        return;
+      }
+      setAppliedCoupon(res.data);
+      setPromoInput(res.data.code || code);
+    } finally {
+      setIsValidatingPromo(false);
+    }
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedCoupon(null);
+    setPromoInput("");
+    setPromoError(null);
+  };
 
   const handleCustomerLookup = async () => {
     const phone = customerPhone.trim();
@@ -1182,7 +1236,8 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         unitPrice: item.unitPrice,
         discount: item.discount || undefined,
       })),
-      discountAmount: cartDiscountAmount || undefined,
+      discountAmount: totalDiscountAmount || undefined,
+      couponCode: appliedCoupon ? appliedCoupon.code : undefined,
       paymentMethod: paymentMode,
       paidAmount,
       paymentDetails,
@@ -1224,7 +1279,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           };
         }),
         subtotal,
-        discountAmount: cartDiscountAmount,
+        discountAmount: totalDiscountAmount,
         grandTotal,
         paidAmount,
         changeAmount: cashReturn,
@@ -1257,6 +1312,9 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       setCustomerName("");
       setFoundCustomer(null);
       setDiscountValue("");
+      setPromoInput("");
+      setAppliedCoupon(null);
+      setPromoError(null);
       setCashTendered("");
       showShiftToast("Saved offline — receipt printed & queued for auto-sync.");
     };
@@ -1334,6 +1392,9 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       setCustomerName("");
       setFoundCustomer(null);
       setDiscountValue("");
+      setPromoInput("");
+      setAppliedCoupon(null);
+      setPromoError(null);
       setCashTendered("");
       void refreshActiveShift(false);
       void refreshProducts(true);
@@ -1794,15 +1855,71 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
               </div>
             </div>
 
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <span>Promo Code</span>
+              </span>
+              {appliedCoupon ? (
+                <div className="flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  <Tag className="h-3 w-3" />
+                  <span className="font-mono font-bold">{appliedCoupon.code}</span>
+                  <span>(-{formatBdt(promoDiscountAmount)})</span>
+                  <button
+                    type="button"
+                    onClick={handleRemovePromo}
+                    className="ml-0.5 rounded hover:text-emerald-900 dark:hover:text-white"
+                    aria-label="Remove promo code"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-end">
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleApplyPromo();
+                        }
+                      }}
+                      placeholder="VIP300"
+                      className="w-24 rounded border border-slate-200 bg-white px-2 py-1 font-mono text-xs uppercase focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        isValidatingPromo || !promoInput.trim() || cart.length === 0
+                      }
+                      onClick={() => void handleApplyPromo()}
+                      className="rounded bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-slate-700 dark:hover:bg-slate-600"
+                    >
+                      {isValidatingPromo ? "..." : "Apply"}
+                    </button>
+                  </div>
+                  {promoError && (
+                    <span className="mt-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                      {promoError}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="space-y-1 text-xs">
               <div className="flex justify-between text-slate-500">
                 <span>Subtotal</span>
                 <span>{formatBdt(subtotal)}</span>
               </div>
-              {cartDiscountAmount > 0 && (
+              {totalDiscountAmount > 0 && (
                 <div className="flex justify-between text-emerald-600">
-                  <span>Discount</span>
-                  <span>-{formatBdt(cartDiscountAmount)}</span>
+                  <span>
+                    Discount{appliedCoupon ? ` (${appliedCoupon.code})` : ""}
+                  </span>
+                  <span>-{formatBdt(totalDiscountAmount)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900 dark:border-slate-800 dark:text-white">

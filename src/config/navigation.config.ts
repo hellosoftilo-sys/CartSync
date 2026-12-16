@@ -82,6 +82,14 @@ export const commerceNavItems: INavSection[] = [
         matchPaths: ["/dashboard/customers"],
       },
       {
+        title: "Growth & Campaigns",
+        href: "/dashboard/campaigns",
+        icon: "Megaphone",
+        role: ALL_ROLES,
+        permission: ["customers.view", "orders.view", "settings.manage"],
+        matchPaths: ["/dashboard/campaigns"],
+      },
+      {
         title: "Products & Catalog",
         href: "/dashboard/products",
         icon: "Package",

@@ -4,13 +4,22 @@ import { StorefrontCatalog } from "../../components/module/custom/storefront/Sto
 import { SIGNIN_ROUTE } from "../../lib/auth-utils";
 import { getChannelConfigAction } from "../../services/custom/channel.service";
 import {
-  getStorefrontBrandsAction,
-  getStorefrontCategoriesAction,
+  getStorefrontHomeAction,
   getStorefrontProductsAction,
 } from "../../services/commerce/storefront.service";
 
-async function DynamicStorefront() {
-  const channelRes = await getChannelConfigAction();
+async function DynamicStorefront({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string; category?: string }>;
+}) {
+  const [resolvedParams, channelRes, homeRes, productsRes] = await Promise.all([
+    searchParams ?? Promise.resolve({} as { q?: string; category?: string }),
+    getChannelConfigAction(),
+    getStorefrontHomeAction(),
+    getStorefrontProductsAction(),
+  ]);
+
   const channelConfig =
     channelRes.success && channelRes.data
       ? channelRes.data
@@ -20,22 +29,12 @@ async function DynamicStorefront() {
     redirect(SIGNIN_ROUTE);
   }
 
-  const [productsRes, categoriesRes, brandsRes] = await Promise.all([
-    getStorefrontProductsAction(),
-    getStorefrontCategoriesAction(),
-    getStorefrontBrandsAction(),
-  ]);
-
   const products =
     productsRes.success && Array.isArray(productsRes.data)
       ? productsRes.data
       : [];
-  const categories =
-    categoriesRes.success && Array.isArray(categoriesRes.data)
-      ? categoriesRes.data
-      : [];
-  const brands =
-    brandsRes.success && Array.isArray(brandsRes.data) ? brandsRes.data : [];
+  const categories = homeRes.data?.categories ?? [];
+  const brands = homeRes.data?.brands ?? [];
 
   return (
     <StorefrontCatalog
@@ -43,11 +42,19 @@ async function DynamicStorefront() {
       categories={categories}
       brands={brands}
       enablePosTerminal={channelConfig.enablePosTerminal}
+      brandName={homeRes.data?.brandName}
+      tagline={homeRes.data?.tagline}
+      initialSearch={resolvedParams.q ?? ""}
+      initialCategoryId={resolvedParams.category ?? "ALL"}
     />
   );
 }
 
-export default function HomePage() {
+export default function HomePage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string; category?: string }>;
+}) {
   return (
     <Suspense
       fallback={
@@ -56,7 +63,7 @@ export default function HomePage() {
         </div>
       }
     >
-      <DynamicStorefront />
+      <DynamicStorefront searchParams={searchParams} />
     </Suspense>
   );
 }

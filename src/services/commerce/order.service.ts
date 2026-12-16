@@ -103,6 +103,7 @@ export interface IPosCheckoutDto {
     discount?: number;
   }>;
   discountAmount?: number;
+  couponCode?: string;
   taxAmount?: number;
   paymentMethod: PaymentMethod;
   paidAmount?: number;
@@ -122,6 +123,7 @@ export interface IOnlineCheckoutDto {
     discount?: number;
   }>;
   discountAmount?: number;
+  couponCode?: string;
   taxAmount?: number;
   deliveryCharge?: number;
   paymentMethod?: string;
