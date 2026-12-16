@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   Barcode,
+  Camera,
   CheckCircle2,
   CreditCard,
   LayoutGrid,
@@ -140,6 +141,16 @@ const OfflineQueueModal = dynamic(
   () => import("./OfflineQueueModal").then((m) => m.OfflineQueueModal),
   { ssr: false }
 );
+
+const CameraBarcodeScannerModal = dynamic(
+  () =>
+    import("./CameraBarcodeScannerModal").then(
+      (m) => m.CameraBarcodeScannerModal
+    ),
+  { ssr: false }
+);
+
+import type { CameraScanResult } from "./CameraBarcodeScannerModal";
 
 export interface PosTerminalProps {
   initialProducts: IProduct[];
@@ -316,6 +327,11 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
 
   const [stockDeltas, setStockDeltas] = useState<Record<string, number>>({});
   const [offlineQueueModalOpen, setOfflineQueueModalOpen] = useState(false);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const cameraScannerOpenRef = useRef(false);
+  useEffect(() => {
+    cameraScannerOpenRef.current = cameraScannerOpen;
+  }, [cameraScannerOpen]);
 
   const refreshLocalDeltas = useCallback(async () => {
     if (!activeBranchId) {
@@ -678,10 +694,12 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       openRegisterModalOpen ||
       expenseModalOpen ||
       closeShiftModalOpen ||
-      offlineQueueModalOpen
+      offlineQueueModalOpen ||
+      cameraScannerOpen
   );
 
   const focusSearchInput = useCallback(() => {
+    if (cameraScannerOpenRef.current) return;
     requestAnimationFrame(() => {
       searchInputRef.current?.focus();
     });
@@ -888,6 +906,147 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       isOnline,
       refreshProducts,
       triggerScanError,
+    ]
+  );
+
+  const handleCameraBarcodeScan = useCallback(
+    async (rawCode: string): Promise<CameraScanResult> => {
+      const code = rawCode.trim();
+      if (!code) {
+        return { ok: false, message: "Empty barcode read." };
+      }
+
+      const lower = code.toLowerCase();
+
+      const formatAddedLabel = (name: string, variantLabel: string) =>
+        variantLabel ? `Added: ${name} (${variantLabel})` : `Added: ${name}`;
+
+      // 1. Instant < 1ms O(1) lookup against local IndexedDB-backed branch catalog
+      const localMatch = barcodeIndex.get(lower);
+      if (localMatch) {
+        const { product, variant } = localMatch;
+        const variantId = variant.id ?? variant.sku;
+        const maxStock = getVariantBranchStock(variant);
+
+        if (maxStock <= 0) {
+          playScanErrorTone();
+          return {
+            ok: false,
+            message: `"${product.name}" is out of stock at this branch.`,
+          };
+        }
+
+        const existing = cartRef.current.find((c) => c.variantId === variantId);
+        if (existing && existing.quantity >= existing.maxStock) {
+          playScanErrorTone();
+          return {
+            ok: false,
+            message: `Max available stock (${existing.maxStock}) reached for ${variant.sku}.`,
+          };
+        }
+
+        const variantLabel = [
+          variant.attributes?.size ?? variant.size,
+          variant.attributes?.color ?? variant.color,
+        ]
+          .filter(Boolean)
+          .join(" / ");
+
+        addItemToCart({
+          variantId,
+          productId: product.id,
+          productName: product.name,
+          sku: variant.sku,
+          barcode: variant.barcode ?? variant.sku,
+          variantLabel,
+          unitPrice: getEffectivePrice(variant),
+          maxStock,
+        });
+
+        return {
+          ok: true,
+          message: formatAddedLabel(product.name, variantLabel),
+        };
+      }
+
+      // 2. Fallback to backend lookup only when online and missing from local cache
+      if (isOnline) {
+        try {
+          const res = await lookupProductByCodeAction(code, activeBranchId);
+          if (res.success && res.data) {
+            const scanned = res.data;
+            const variantId = scanned.variantId ?? scanned.id ?? scanned.sku;
+            const productName =
+              scanned.productName ?? scanned.name ?? scanned.sku;
+
+            if (scanned.availableStock <= 0) {
+              playScanErrorTone();
+              return {
+                ok: false,
+                message: `"${productName}" is out of stock at this branch.`,
+              };
+            }
+
+            const existing = cartRef.current.find(
+              (c) => c.variantId === variantId
+            );
+            if (existing && existing.quantity >= existing.maxStock) {
+              playScanErrorTone();
+              return {
+                ok: false,
+                message: `Max available stock (${existing.maxStock}) reached for ${scanned.sku}.`,
+              };
+            }
+
+            const price =
+              typeof scanned.discountPrice === "number" &&
+              scanned.discountPrice > 0 &&
+              scanned.discountPrice < scanned.sellingPrice
+                ? scanned.discountPrice
+                : scanned.sellingPrice;
+            const variantLabel = [
+              scanned.attributes?.size,
+              scanned.attributes?.color,
+            ]
+              .filter(Boolean)
+              .join(" / ");
+
+            addItemToCart({
+              variantId,
+              productId: scanned.productId,
+              productName,
+              sku: scanned.sku,
+              barcode: scanned.barcode ?? scanned.sku,
+              variantLabel,
+              unitPrice: price,
+              maxStock: scanned.availableStock,
+            });
+            void refreshProducts(true);
+
+            return {
+              ok: true,
+              message: formatAddedLabel(productName, variantLabel),
+            };
+          }
+        } catch {
+          // Offline or network timeout; fall through to unknown barcode
+        }
+      }
+
+      playScanErrorTone();
+      return {
+        ok: false,
+        message: `Unknown barcode or SKU "${code}".`,
+      };
+    },
+    [
+      activeBranchId,
+      addItemToCart,
+      barcodeIndex,
+      getEffectivePrice,
+      getVariantBranchStock,
+      isOnline,
+      refreshProducts,
     ]
   );
 
@@ -1789,6 +1948,15 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                 <Search className="h-4 w-4" />
                 Scan
               </button>
+              <button
+                type="button"
+                onClick={() => setCameraScannerOpen(true)}
+                title="Scan with Camera"
+                aria-label="Scan with Camera"
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700 transition-colors hover:bg-slate-100 hover:text-[var(--color-primary)] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <Camera className="h-4 w-4" />
+              </button>
             </form>
 
             {scanFlash && (
@@ -2556,6 +2724,15 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
             void discardOrder(clientOrderId).then(() => refreshLocalDeltas());
           }}
           onPrintReceipt={(order) => setCompletedOrder(order)}
+        />
+      )}
+
+      {/* Camera Barcode Scanner Modal */}
+      {cameraScannerOpen && (
+        <CameraBarcodeScannerModal
+          isOpen={cameraScannerOpen}
+          onClose={() => setCameraScannerOpen(false)}
+          onScanCode={handleCameraBarcodeScan}
         />
       )}
 

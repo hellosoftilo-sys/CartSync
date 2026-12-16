@@ -79,6 +79,21 @@ h1, h2, h3, .font-display {
   animation: pos-card-flash 0.75s ease-out;
 }
 
+@keyframes pos-scanner-laser {
+  0%, 100% {
+    top: 12%;
+    opacity: 0.85;
+  }
+  50% {
+    top: 86%;
+    opacity: 1;
+  }
+}
+
+.animate-pos-laser {
+  animation: pos-scanner-laser 2s ease-in-out infinite;
+}
+
 /* Thin, auto-hiding scrollbar for compact sidebar and tab bars */
 .scrollbar-thin {
   scrollbar-width: thin;
