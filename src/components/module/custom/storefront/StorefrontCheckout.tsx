@@ -37,7 +37,10 @@ import { StorefrontShell } from "./StorefrontShell";
 type DeliveryArea = "INSIDE_DHAKA" | "OUTSIDE_DHAKA";
 type CheckoutPaymentMethod = "CASH" | "BKASH";
 
-const DELIVERY_FEES: Record<DeliveryArea, { label: string; fee: number; eta: string; city: string }> = {
+const DELIVERY_FEES: Record<
+  DeliveryArea,
+  { label: string; fee: number; eta: string; city: string }
+> = {
   INSIDE_DHAKA: {
     label: "Inside Dhaka",
     fee: 70,
@@ -216,29 +219,32 @@ export function StorefrontCheckout() {
 
     return (
       <StorefrontShell>
-        <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-          <div className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8 dark:border-emerald-900/60 dark:bg-slate-900">
+        <div className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
+          <div className="rounded-2xl border border-[#C8A97E]/30 bg-[#141416] p-6 shadow-2xl sm:p-8">
             <div className="text-center">
-              <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
-              <h1 className="mt-4 text-2xl font-bold text-slate-900 dark:text-white">
-                Order Confirmed!
+              <CheckCircle2 className="mx-auto h-12 w-12 text-[#C8A97E]" />
+              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#C8A97E]">
+                RESERVATION COMPLETE
+              </p>
+              <h1 className="mt-1 font-serif text-3xl font-normal text-[#F5F3EF]">
+                Order Confirmed
               </h1>
-              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+              <p className="mt-2 text-sm text-[#9A958E]">
                 Thank you, {placedOrder.customerName || customerName}. Your
-                order has been received and inventory has been reserved.
+                order has been received and showroom stock has been reserved.
               </p>
             </div>
 
-            <div className="mt-6 grid gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-2 dark:bg-slate-800">
+            <div className="mt-6 grid gap-3 rounded-xl border border-white/10 bg-[#0B0B0C] p-4 text-xs sm:grid-cols-2">
               <div>
-                <p className="text-slate-500">Order / Invoice ID</p>
-                <p className="mt-0.5 font-mono text-base font-bold text-slate-900 dark:text-white">
+                <p className="text-[#9A958E]">Order / Invoice ID</p>
+                <p className="mt-1 font-mono text-base font-semibold text-[#F5F3EF]">
                   {placedOrder.invoiceNumber}
                 </p>
               </div>
               <div className="sm:text-right">
-                <p className="text-slate-500">Payment Method</p>
-                <p className="mt-0.5 font-semibold text-slate-900 dark:text-white">
+                <p className="text-[#9A958E]">Payment Method</p>
+                <p className="mt-1 font-semibold text-[#C8A97E]">
                   {placedOrder.paymentMethod === "BKASH"
                     ? "bKash / Online"
                     : "Cash on Delivery"}
@@ -248,36 +254,36 @@ export function StorefrontCheckout() {
 
             {orderItems.length > 0 && (
               <div className="mt-6">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#9A958E]">
                   Items Summary
                 </h2>
-                <ul className="mt-2 divide-y divide-slate-100 text-xs dark:divide-slate-800">
+                <ul className="mt-2 divide-y divide-white/10 text-xs">
                   {orderItems.map((item, idx) => (
                     <li
                       key={`${item.productName}-${idx}`}
-                      className="flex items-center justify-between py-2.5"
+                      className="flex items-center justify-between py-3"
                     >
                       <div>
-                        <p className="font-semibold text-slate-900 dark:text-white">
+                        <p className="font-medium text-[#F5F3EF]">
                           {item.productName}{" "}
-                          <span className="text-slate-500">
+                          <span className="text-[#9A958E]">
                             &times; {item.quantity}
                           </span>
                         </p>
                         {item.variantLabel && (
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-[#9A958E]">
                             {item.variantLabel}
                           </p>
                         )}
                       </div>
-                      <span className="font-bold">
+                      <span className="font-semibold tabular-nums text-[#F5F3EF]">
                         {formatBdt(item.unitPrice * item.quantity)}
                       </span>
                     </li>
                   ))}
                 </ul>
-                <div className="mt-3 space-y-1 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
-                  <div className="flex justify-between text-slate-500">
+                <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-xs tabular-nums">
+                  <div className="flex justify-between text-[#9A958E]">
                     <span>Delivery Charge</span>
                     <span>
                       {formatBdt(
@@ -285,25 +291,27 @@ export function StorefrontCheckout() {
                       )}
                     </span>
                   </div>
-                  <div className="flex justify-between text-sm font-bold text-slate-900 dark:text-white">
+                  <div className="flex justify-between text-sm font-semibold text-[#F5F3EF]">
                     <span>Grand Total</span>
-                    <span>{formatBdt(placedOrder.grandTotal)}</span>
+                    <span className="text-[#C8A97E]">
+                      {formatBdt(placedOrder.grandTotal)}
+                    </span>
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
               <Link
                 href={`/track-order?invoice=${encodeURIComponent(placedOrder.invoiceNumber)}`}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-xs font-bold text-white hover:opacity-90"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#C8A97E] px-6 py-3 text-xs font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92]"
               >
                 <Truck className="h-4 w-4" />
                 Track Order
               </Link>
               <Link
                 href="/shop"
-                className="inline-flex items-center justify-center rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                className="inline-flex items-center justify-center rounded-full border border-white/15 px-6 py-3 text-xs font-medium text-[#F5F3EF] transition-colors hover:border-[#C8A97E]/60 hover:text-[#C8A97E]"
               >
                 Continue Shopping
               </Link>
@@ -315,18 +323,18 @@ export function StorefrontCheckout() {
   }
 
   return (
-    <StorefrontShell>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6 flex items-center justify-between">
+    <StorefrontShell hideMobileCartBar>
+      <main className="mx-auto max-w-6xl px-4 py-10 pb-24 sm:px-6 lg:px-8 lg:pb-12">
+        <div className="mb-8 flex items-center justify-between">
           <Link
             href="/shop"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-[var(--color-primary)] dark:text-slate-200"
+            className="inline-flex items-center gap-2 text-xs font-medium text-[#9A958E] transition-colors hover:text-[#C8A97E]"
           >
             <ArrowLeft className="h-4 w-4" />
             Continue Shopping
           </Link>
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-            <ShoppingBag className="h-4 w-4 text-[var(--color-primary)]" />
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A97E]">
+            <ShoppingBag className="h-4 w-4" />
             One-Page Checkout
           </span>
         </div>
@@ -335,17 +343,19 @@ export function StorefrontCheckout() {
           {/* Checkout Form */}
           <form
             onSubmit={handleSubmit}
-            className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-7 dark:border-slate-800 dark:bg-slate-900"
+            className="space-y-6 rounded-2xl border border-white/[0.08] bg-[#141416] p-6 sm:p-8 lg:col-span-7"
           >
-            <div>
-              <h1 className="text-xl font-bold">Delivery &amp; Payment</h1>
-              <p className="mt-1 text-xs text-slate-500">
+            <div className="border-b border-white/10 pb-4">
+              <h1 className="font-serif text-2xl font-normal text-[#F5F3EF] sm:text-3xl">
+                Delivery &amp; Payment
+              </h1>
+              <p className="mt-1 text-xs text-[#9A958E]">
                 Complete your order in under 30 seconds — no account required.
               </p>
             </div>
 
             {error && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-300">
                 {error}
               </div>
             )}
@@ -354,7 +364,7 @@ export function StorefrontCheckout() {
               <div>
                 <label
                   htmlFor="checkout-name"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#9A958E]"
                 >
                   Full Name *
                 </label>
@@ -365,14 +375,14 @@ export function StorefrontCheckout() {
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="e.g. Tanvir Ahmed"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-xl border border-white/10 bg-[#0B0B0C] px-4 py-2.5 text-sm text-[#F5F3EF] placeholder:text-[#9A958E]/60 focus:border-[#C8A97E] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="checkout-phone"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#9A958E]"
                 >
                   Mobile Number (01XXXXXXXXX) *
                 </label>
@@ -383,14 +393,14 @@ export function StorefrontCheckout() {
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="01712345678"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-xl border border-white/10 bg-[#0B0B0C] px-4 py-2.5 font-mono text-sm text-[#F5F3EF] placeholder:text-[#9A958E]/60 focus:border-[#C8A97E] focus:outline-none"
                 />
               </div>
             </div>
 
             {/* Delivery Area Radio Cards */}
             <div>
-              <span className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[#9A958E]">
                 Delivery Area *
               </span>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -402,8 +412,8 @@ export function StorefrontCheckout() {
                       key={key}
                       className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-all ${
                         selected
-                          ? "border-[var(--color-primary)] bg-blue-50/70 ring-1 ring-[var(--color-primary)] dark:bg-blue-950/30"
-                          : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
+                          ? "border-[#C8A97E] bg-[#C8A97E]/10"
+                          : "border-white/10 bg-[#0B0B0C] hover:border-white/25"
                       }`}
                     >
                       <input
@@ -412,17 +422,19 @@ export function StorefrontCheckout() {
                         value={key}
                         checked={selected}
                         onChange={() => setDeliveryArea(key)}
-                        className="mt-1 accent-[var(--color-primary)]"
+                        className="mt-1 accent-[#C8A97E]"
                       />
                       <div className="flex-1">
-                        <div className="flex items-center justify-between text-xs font-bold">
+                        <div className="flex items-center justify-between text-xs font-semibold text-[#F5F3EF]">
                           <span className="flex items-center gap-1.5">
-                            <MapPin className="h-3.5 w-3.5 text-[var(--color-primary)]" />
+                            <MapPin className="h-3.5 w-3.5 text-[#C8A97E]" />
                             {opt.label}
                           </span>
-                          <span>{formatBdt(opt.fee)}</span>
+                          <span className="tabular-nums text-[#C8A97E]">
+                            {formatBdt(opt.fee)}
+                          </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
+                        <p className="mt-0.5 text-[11px] text-[#9A958E]">
                           Est. delivery: {opt.eta}
                         </p>
                       </div>
@@ -435,7 +447,7 @@ export function StorefrontCheckout() {
             <div>
               <label
                 htmlFor="checkout-address"
-                className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#9A958E]"
               >
                 Full Delivery Address *
               </label>
@@ -446,21 +458,21 @@ export function StorefrontCheckout() {
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="House, Road, Block/Sector, Area / District"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-xl border border-white/10 bg-[#0B0B0C] px-4 py-2.5 text-sm text-[#F5F3EF] placeholder:text-[#9A958E]/60 focus:border-[#C8A97E] focus:outline-none"
               />
             </div>
 
             {/* Payment Method Radio Cards */}
             <div>
-              <span className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[#9A958E]">
                 Payment Method *
               </span>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label
                   className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-all ${
                     paymentMethod === "CASH"
-                      ? "border-[var(--color-primary)] bg-blue-50/70 ring-1 ring-[var(--color-primary)] dark:bg-blue-950/30"
-                      : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
+                      ? "border-[#C8A97E] bg-[#C8A97E]/10"
+                      : "border-white/10 bg-[#0B0B0C] hover:border-white/25"
                   }`}
                 >
                   <input
@@ -469,12 +481,14 @@ export function StorefrontCheckout() {
                     value="CASH"
                     checked={paymentMethod === "CASH"}
                     onChange={() => setPaymentMethod("CASH")}
-                    className="accent-[var(--color-primary)]"
+                    className="accent-[#C8A97E]"
                   />
-                  <Wallet className="h-4 w-4 text-emerald-600" />
+                  <Wallet className="h-4 w-4 text-[#C8A97E]" />
                   <div>
-                    <p className="text-xs font-bold">Cash on Delivery</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs font-semibold text-[#F5F3EF]">
+                      Cash on Delivery
+                    </p>
+                    <p className="text-[11px] text-[#9A958E]">
                       Pay when you receive
                     </p>
                   </div>
@@ -483,8 +497,8 @@ export function StorefrontCheckout() {
                 <label
                   className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-all ${
                     paymentMethod === "BKASH"
-                      ? "border-[var(--color-primary)] bg-blue-50/70 ring-1 ring-[var(--color-primary)] dark:bg-blue-950/30"
-                      : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
+                      ? "border-[#C8A97E] bg-[#C8A97E]/10"
+                      : "border-white/10 bg-[#0B0B0C] hover:border-white/25"
                   }`}
                 >
                   <input
@@ -493,12 +507,14 @@ export function StorefrontCheckout() {
                     value="BKASH"
                     checked={paymentMethod === "BKASH"}
                     onChange={() => setPaymentMethod("BKASH")}
-                    className="accent-[var(--color-primary)]"
+                    className="accent-[#C8A97E]"
                   />
-                  <CreditCard className="h-4 w-4 text-pink-600" />
+                  <CreditCard className="h-4 w-4 text-[#C8A97E]" />
                   <div>
-                    <p className="text-xs font-bold">bKash / Online</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs font-semibold text-[#F5F3EF]">
+                      bKash / Online
+                    </p>
+                    <p className="text-[11px] text-[#9A958E]">
                       Mobile wallet payment
                     </p>
                   </div>
@@ -509,7 +525,7 @@ export function StorefrontCheckout() {
             <div>
               <label
                 htmlFor="checkout-note"
-                className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#9A958E]"
               >
                 Delivery Note (Optional)
               </label>
@@ -519,14 +535,14 @@ export function StorefrontCheckout() {
                 value={courierNote}
                 onChange={(e) => setCourierNote(e.target.value)}
                 placeholder="Call before delivery, landmark, etc."
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-xl border border-white/10 bg-[#0B0B0C] px-4 py-2.5 text-sm text-[#F5F3EF] placeholder:text-[#9A958E]/60 focus:border-[#C8A97E] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={isSubmitting || cart.length === 0}
-              className="w-full rounded-xl bg-[var(--color-primary)] py-3.5 text-sm font-bold text-white shadow-xs transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-full bg-[#C8A97E] py-3.5 text-sm font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isSubmitting
                 ? "Confirming Order..."
@@ -535,38 +551,40 @@ export function StorefrontCheckout() {
           </form>
 
           {/* Order Summary */}
-          <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
-            <h2 className="text-base font-bold">
+          <aside className="h-fit rounded-2xl border border-white/[0.08] bg-[#141416] p-6 lg:col-span-5">
+            <h2 className="font-serif text-xl font-normal text-[#F5F3EF]">
               Order Summary ({cart.reduce((s, c) => s + c.quantity, 0)} items)
             </h2>
 
             {cart.length === 0 ? (
-              <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-6 text-center dark:border-slate-800">
-                <Package className="mx-auto h-8 w-8 text-slate-300" />
-                <p className="mt-2 text-xs text-slate-500">
+              <div className="mt-6 rounded-xl border border-dashed border-white/10 bg-[#0B0B0C]/60 p-6 text-center">
+                <Package className="mx-auto h-8 w-8 text-[#9A958E]/40" />
+                <p className="mt-2 text-xs text-[#9A958E]">
                   Your bag is empty.
                 </p>
                 <Link
                   href="/shop"
-                  className="mt-3 inline-block text-xs font-semibold text-[var(--color-primary)] hover:underline"
+                  className="mt-3 inline-block text-xs font-medium text-[#C8A97E] hover:underline"
                 >
-                  Browse Products &rarr;
+                  Browse Collection &rarr;
                 </Link>
               </div>
             ) : (
-              <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+              <ul className="mt-4 divide-y divide-white/10">
                 {cart.map((item) => (
                   <li
                     key={item.variantId}
-                    className="flex items-center justify-between gap-3 py-3 text-xs"
+                    className="flex items-center justify-between gap-3 py-3.5 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-slate-900 dark:text-white">
+                      <p className="truncate font-medium text-[#F5F3EF]">
                         {item.productName}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="mt-0.5 text-[11px] text-[#9A958E]">
                         {item.variantLabel ? `${item.variantLabel} • ` : ""}
-                        {formatBdt(item.unitPrice)}
+                        <span className="tabular-nums text-[#C8A97E]">
+                          {formatBdt(item.unitPrice)}
+                        </span>
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -576,11 +594,11 @@ export function StorefrontCheckout() {
                         onClick={() =>
                           updateStorefrontCartQty(cart, item.variantId, -1)
                         }
-                        className="rounded-md border border-slate-200 p-1 hover:bg-slate-50 dark:border-slate-700"
+                        className="rounded-full border border-white/10 bg-[#0B0B0C] p-1 text-[#9A958E] hover:text-[#F5F3EF]"
                       >
                         <Minus className="h-3 w-3" />
                       </button>
-                      <span className="w-5 text-center font-bold">
+                      <span className="w-5 text-center font-semibold tabular-nums text-[#F5F3EF]">
                         {item.quantity}
                       </span>
                       <button
@@ -589,7 +607,7 @@ export function StorefrontCheckout() {
                         onClick={() =>
                           updateStorefrontCartQty(cart, item.variantId, 1)
                         }
-                        className="rounded-md border border-slate-200 p-1 hover:bg-slate-50 dark:border-slate-700"
+                        className="rounded-full border border-white/10 bg-[#0B0B0C] p-1 text-[#9A958E] hover:text-[#F5F3EF]"
                       >
                         <Plus className="h-3 w-3" />
                       </button>
@@ -601,7 +619,7 @@ export function StorefrontCheckout() {
                             cart.filter((c) => c.variantId !== item.variantId)
                           )
                         }
-                        className="rounded p-1 text-slate-400 hover:text-red-600"
+                        className="rounded-full p-1 text-[#9A958E] hover:text-rose-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -612,18 +630,20 @@ export function StorefrontCheckout() {
             )}
 
             {/* Promo Code Box */}
-            <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="mt-4 border-t border-white/10 pt-4">
               {appliedCoupon ? (
-                <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                  <span className="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                <div className="flex items-center justify-between rounded-xl border border-[#C8A97E]/40 bg-[#C8A97E]/10 px-3.5 py-2.5 text-xs">
+                  <span className="flex items-center gap-1.5 font-medium text-[#C8A97E]">
                     <Tag className="h-3.5 w-3.5" />
-                    <span className="font-mono font-bold">{appliedCoupon.code}</span>
+                    <span className="font-mono font-semibold">
+                      {appliedCoupon.code}
+                    </span>
                     <span>applied (-{formatBdt(discountAmount)})</span>
                   </span>
                   <button
                     type="button"
                     onClick={handleRemovePromo}
-                    className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                    className="rounded-full p-0.5 text-[#C8A97E] hover:bg-[#C8A97E]/20"
                     aria-label="Remove promo code"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -634,13 +654,13 @@ export function StorefrontCheckout() {
                   <button
                     type="button"
                     onClick={() => setPromoOpen((o) => !o)}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+                    className="flex items-center gap-1.5 text-xs font-medium text-[#C8A97E] hover:underline"
                   >
                     <Tag className="h-3.5 w-3.5" />
                     Have a promo code?
                   </button>
                   {promoOpen && (
-                    <div className="mt-2 space-y-1.5">
+                    <div className="mt-2.5 space-y-1.5">
                       <div className="flex gap-2">
                         <input
                           type="text"
@@ -649,19 +669,19 @@ export function StorefrontCheckout() {
                             setPromoInput(e.target.value.toUpperCase())
                           }
                           placeholder="Enter code (e.g. VIP300)"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs uppercase focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                          className="w-full rounded-full border border-white/10 bg-[#0B0B0C] px-4 py-2 font-mono text-xs uppercase text-[#F5F3EF] placeholder:text-[#9A958E]/60 focus:border-[#C8A97E] focus:outline-none"
                         />
                         <button
                           type="button"
                           disabled={isValidatingPromo || !promoInput.trim()}
                           onClick={handleApplyPromo}
-                          className="shrink-0 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-700 dark:hover:bg-slate-600"
+                          className="shrink-0 rounded-full bg-[#C8A97E] px-4 py-2 text-xs font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] disabled:opacity-40"
                         >
                           {isValidatingPromo ? "..." : "Apply"}
                         </button>
                       </div>
                       {promoError && (
-                        <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                        <p className="text-[11px] font-medium text-rose-400">
                           {promoError}
                         </p>
                       )}
@@ -671,35 +691,64 @@ export function StorefrontCheckout() {
               )}
             </div>
 
-            <div className="mt-4 space-y-2 border-t border-slate-200 pt-4 text-xs dark:border-slate-800">
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+            <div className="mt-4 space-y-2 border-t border-white/10 pt-4 text-xs tabular-nums">
+              <div className="flex justify-between text-[#9A958E]">
                 <span>Subtotal</span>
-                <span className="font-semibold text-slate-900 dark:text-white">
+                <span className="font-medium text-[#F5F3EF]">
                   {formatBdt(subtotal)}
                 </span>
               </div>
               {discountAmount > 0 && (
-                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                <div className="flex justify-between text-[#C8A97E]">
                   <span>Promo ({appliedCoupon?.code})</span>
                   <span className="font-semibold">
                     -{formatBdt(discountAmount)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <div className="flex justify-between text-[#9A958E]">
                 <span>Delivery ({deliveryInfo.label})</span>
-                <span className="font-semibold text-slate-900 dark:text-white">
+                <span className="font-medium text-[#F5F3EF]">
                   {formatBdt(deliveryCharge)}
                 </span>
               </div>
-              <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-extrabold text-slate-900 dark:border-slate-800 dark:text-white">
+              <div className="flex justify-between border-t border-white/10 pt-3 text-base font-semibold text-[#F5F3EF]">
                 <span>Total</span>
-                <span>{formatBdt(grandTotal)}</span>
+                <span className="text-[#C8A97E]">{formatBdt(grandTotal)}</span>
               </div>
             </div>
           </aside>
         </div>
       </main>
+
+      {/* Sticky Mobile Order Bar */}
+      {!placedOrder && cart.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#141416]/95 px-4 py-3 backdrop-blur-md lg:hidden">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] text-[#9A958E]">Payable Total</p>
+              <p className="text-base font-semibold tabular-nums text-[#C8A97E]">
+                {formatBdt(grandTotal)}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isSubmitting || cart.length === 0}
+              onClick={() => {
+                const form = document.querySelector("form");
+                form?.requestSubmit();
+              }}
+              className="inline-flex flex-1 items-center justify-center rounded-full bg-[#C8A97E] px-5 py-3 text-xs font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {isSubmitting
+                ? "Confirming Order..."
+                : paymentMethod === "CASH"
+                  ? "Order Now (Cash on Delivery)"
+                  : "Order Now (bKash)"}
+            </button>
+          </div>
+        </div>
+      )}
     </StorefrontShell>
   );
 }

@@ -38,6 +38,7 @@ interface PosProductRowProps {
   getVariantBranchStock: (variant: IProductVariant) => number;
   getEffectivePrice: (variant: IProductVariant) => number;
   onAddVariant: (item: AddToCartPayload) => void;
+  isHighlighted?: boolean;
 }
 
 export const PosProductGridCard = React.memo(function PosProductGridCard({
@@ -45,6 +46,7 @@ export const PosProductGridCard = React.memo(function PosProductGridCard({
   getVariantBranchStock,
   getEffectivePrice,
   onAddVariant,
+  isHighlighted = false,
 }: PosProductRowProps) {
   const variants = product.variants ?? [];
   const primary = variants[0];
@@ -53,15 +55,18 @@ export const PosProductGridCard = React.memo(function PosProductGridCard({
     0
   );
   const outOfStock = totalBranchStock <= 0;
+  const isLowStock = !outOfStock && totalBranchStock <= 5;
   const displayPrice = primary ? getEffectivePrice(primary) : 0;
   const thumb = product.thumbnailUrl || product.imageUrl;
 
   return (
     <div
-      className={`flex flex-col justify-between rounded-xl border bg-white p-2.5 shadow-xs transition-colors dark:bg-slate-900 ${
-        outOfStock
-          ? "border-slate-200 opacity-60 dark:border-slate-800"
-          : "border-slate-200 hover:border-[var(--color-primary)] dark:border-slate-800"
+      className={`flex flex-col justify-between rounded-xl border bg-white p-2.5 shadow-xs transition-all dark:bg-slate-900 ${
+        isHighlighted
+          ? "border-[var(--color-primary)] ring-2 ring-[var(--color-primary)]/40 bg-[var(--color-primary)]/5"
+          : outOfStock
+            ? "border-slate-200 opacity-60 dark:border-slate-800"
+            : "border-slate-200 hover:border-[var(--color-primary)] dark:border-slate-800"
       }`}
     >
       <div className="flex items-start gap-2.5">
@@ -80,18 +85,22 @@ export const PosProductGridCard = React.memo(function PosProductGridCard({
               {product.name}
             </p>
             <span
-              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white ${
+              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                 outOfStock
-                  ? "bg-red-600"
-                  : totalBranchStock <= 5
-                    ? "bg-amber-600"
-                    : "bg-emerald-600"
+                  ? "bg-rose-600 text-white"
+                  : isLowStock
+                    ? "bg-amber-500 text-slate-950"
+                    : "bg-emerald-600 text-white"
               }`}
             >
-              {outOfStock ? "Out" : totalBranchStock}
+              {outOfStock
+                ? "Out"
+                : isLowStock
+                  ? `Low: ${totalBranchStock}`
+                  : `In Stock (${totalBranchStock})`}
             </span>
           </div>
-          <p className="mt-1 text-xs font-bold text-[var(--color-primary)]">
+          <p className="mt-1 text-xs font-bold tabular-nums text-[var(--color-primary)]">
             {formatBdt(displayPrice)}
           </p>
         </div>
@@ -150,6 +159,7 @@ export const PosProductListRow = React.memo(function PosProductListRow({
   getVariantBranchStock,
   getEffectivePrice,
   onAddVariant,
+  isHighlighted = false,
 }: PosProductRowProps) {
   const variants = product.variants ?? [];
   const primary = variants[0];
@@ -163,10 +173,12 @@ export const PosProductListRow = React.memo(function PosProductListRow({
 
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 dark:bg-slate-900 ${
-        outOfStock
-          ? "border-slate-200 opacity-60 dark:border-slate-800"
-          : "border-slate-200 hover:border-[var(--color-primary)] dark:border-slate-800"
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 transition-all dark:bg-slate-900 ${
+        isHighlighted
+          ? "border-[var(--color-primary)] ring-2 ring-[var(--color-primary)]/40 bg-[var(--color-primary)]/5"
+          : outOfStock
+            ? "border-slate-200 opacity-60 dark:border-slate-800"
+            : "border-slate-200 hover:border-[var(--color-primary)] dark:border-slate-800"
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -243,6 +255,7 @@ export const PosProductListRow = React.memo(function PosProductListRow({
 interface PosCartItemRowProps {
   item: PosCartItem;
   canApplyDiscount: boolean;
+  isFlashing?: boolean;
   onRemove: (variantId: string) => void;
   onDecrement: (variantId: string) => void;
   onIncrement: (variantId: string) => void;
@@ -252,13 +265,20 @@ interface PosCartItemRowProps {
 export const PosCartItemRow = React.memo(function PosCartItemRow({
   item,
   canApplyDiscount,
+  isFlashing = false,
   onRemove,
   onDecrement,
   onIncrement,
   onDiscountChange,
 }: PosCartItemRowProps) {
   return (
-    <li className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+    <li
+      className={`rounded-xl border p-2.5 transition-all ${
+        isFlashing
+          ? "animate-pos-flash border-emerald-400 bg-emerald-50/70 ring-2 ring-emerald-400/40 dark:border-emerald-600 dark:bg-emerald-950/40"
+          : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/50"
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -287,7 +307,7 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
           >
             <Minus className="h-3 w-3" />
           </button>
-          <span className="w-8 text-center text-xs font-bold">
+          <span className="w-8 text-center text-xs font-bold tabular-nums">
             {item.quantity}
           </span>
           <button
@@ -321,7 +341,7 @@ export const PosCartItemRow = React.memo(function PosCartItemRow({
           />
         </div>
 
-        <p className="text-xs font-bold text-slate-900 dark:text-white">
+        <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
           {formatBdt(
             Math.max(0, item.unitPrice * item.quantity - item.discount)
           )}

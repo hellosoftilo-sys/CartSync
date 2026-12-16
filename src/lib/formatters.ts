@@ -4,12 +4,14 @@ export function formatBdt(
 ): string {
     const num = typeof amount === "string" ? Number(amount) : amount;
     if (typeof num !== "number" || Number.isNaN(num)) return "৳0";
-    const hasFraction = Math.abs(num % 1) > 0.001;
+    const isNegative = num < 0;
+    const abs = Math.abs(num);
+    const hasFraction = Math.abs(abs % 1) > 0.001;
     const formatted = new Intl.NumberFormat("en-US", {
         minimumFractionDigits: options?.alwaysDecimals || hasFraction ? 2 : 0,
         maximumFractionDigits: 2,
-    }).format(num);
-    return `৳${formatted}`;
+    }).format(abs);
+    return isNegative ? `-৳${formatted}` : `৳${formatted}`;
 }
 
 export function getInitials(name: string): string {
@@ -22,13 +24,57 @@ export function getInitials(name: string): string {
 }
 
 export function formatDateTime(date: string | Date): string {
-    return new Date(date).toLocaleString("en-US", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-    });
+    const d = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(d.getTime())) return "—";
+    const day = String(d.getDate()).padStart(2, "0");
+    const month = d.toLocaleString("en-US", { month: "short" });
+    const year = d.getFullYear();
+    const hours24 = d.getHours();
+    const ampm = hours24 >= 12 ? "PM" : "AM";
+    const hours12 = String(hours24 % 12 || 12).padStart(2, "0");
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+    return `${day} ${month} ${year}, ${hours12}:${minutes} ${ampm}`;
+}
+
+/**
+ * Extracts a clean, human-readable message from API/network errors without exposing
+ * raw JSON payloads or stack traces.
+ */
+export function getHumanErrorMessage(
+    err: unknown,
+    fallback = "Something went wrong. Please try again."
+): string {
+    if (!err) return fallback;
+    let raw = "";
+    if (typeof err === "string") {
+        raw = err;
+    } else if (err instanceof Error) {
+        raw = err.message;
+    } else if (typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string") {
+        raw = (err as { message: string }).message;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) return fallback;
+    // Avoid showing raw JSON or stack traces to end users
+    if (
+        (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+        (trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+        trimmed.includes("\n    at ")
+    ) {
+        try {
+            const parsed = JSON.parse(trimmed) as { message?: string | string[] };
+            if (typeof parsed?.message === "string" && parsed.message.trim()) {
+                return parsed.message.trim();
+            }
+            if (Array.isArray(parsed?.message) && parsed.message.length > 0) {
+                return String(parsed.message[0]);
+            }
+        } catch {
+            // Fall through to fallback
+        }
+        return fallback;
+    }
+    return trimmed.length > 220 ? `${trimmed.slice(0, 217)}...` : trimmed;
 }
 
 

@@ -328,7 +328,28 @@ export function OrdersTable({ initialOrders }: OrdersTableProps) {
           </div>
         }
         emptyTitle="No orders found"
-        emptyDescription="POS counter checkouts and online storefront orders will appear here."
+        emptyDescription="No orders match the current filters, or no orders have been placed yet."
+        emptyAction={
+          (search.trim() !== "" ||
+            channelFilter !== "ALL" ||
+            statusFilter !== "ALL" ||
+            dateFilter !== "" ||
+            branchFilter !== "GLOBAL") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setChannelFilter("ALL");
+                setStatusFilter("ALL");
+                setDateFilter("");
+                setBranchFilter("GLOBAL");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+            >
+              Reset Filters
+            </button>
+          )
+        }
       />
 
       {receiptOrder && (

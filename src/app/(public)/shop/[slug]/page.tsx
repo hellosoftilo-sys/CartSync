@@ -61,7 +61,7 @@ export default function StorefrontProductDetailPage({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500 dark:bg-slate-950">
+        <div className="flex min-h-screen items-center justify-center bg-[#0B0B0C] text-sm tracking-widest uppercase text-[#9A958E]">
           Loading garment...
         </div>
       }

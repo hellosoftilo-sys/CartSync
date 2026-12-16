@@ -10,7 +10,6 @@ import React, {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
   Barcode,
@@ -46,7 +45,8 @@ import {
   invalidateCache,
   seedCacheIfStale,
 } from "../../../../lib/client-cache";
-import { formatBdt } from "../../../../lib/formatters";
+import { formatBdt, getHumanErrorMessage } from "../../../../lib/formatters";
+import { useToast } from "../../../shared/ToastProvider";
 import {
   validateCouponAction,
   type ICouponValidationResult,
@@ -287,6 +287,8 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   );
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const cashInputRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
 
   const posCatalogKey = CACHE_KEYS.posProducts(activeBranchId);
   const {
@@ -354,9 +356,12 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   const [viewMode, setViewMode] = useState<"GRID" | "LIST">("GRID");
   const [scanFlash, setScanFlash] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [scanToast, setScanToast] = useState<string | null>(null);
+  const [lastAddedVariantId, setLastAddedVariantId] = useState<string | null>(
+    null
+  );
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const scanFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scanToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Variant Picker Modal when clicking a multi-variant product
   const [variantPickerProduct, setVariantPickerProduct] =
@@ -416,15 +421,14 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [closeShiftModalOpen, setCloseShiftModalOpen] = useState(false);
   const [zReportShift, setZReportShift] = useState<ICashShift | null>(null);
-  const [shiftToast, setShiftToast] = useState<string | null>(null);
-  const shiftToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skippedBranchesRef = useRef<Set<string>>(new Set());
 
-  const showShiftToast = useCallback((message: string) => {
-    setShiftToast(message);
-    if (shiftToastTimerRef.current) clearTimeout(shiftToastTimerRef.current);
-    shiftToastTimerRef.current = setTimeout(() => setShiftToast(null), 3500);
-  }, []);
+  const showShiftToast = useCallback(
+    (message: string) => {
+      toast.success(message);
+    },
+    [toast]
+  );
 
   const {
     isOnline,
@@ -695,19 +699,27 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
   useEffect(() => {
     return () => {
       if (scanFlashTimerRef.current) clearTimeout(scanFlashTimerRef.current);
-      if (scanToastTimerRef.current) clearTimeout(scanToastTimerRef.current);
+      if (lastAddedTimerRef.current) clearTimeout(lastAddedTimerRef.current);
     };
   }, []);
 
-  const triggerScanError = useCallback((message: string) => {
-    setScanError(message);
-    setScanToast(message);
-    playScanErrorTone();
-    if (scanToastTimerRef.current) clearTimeout(scanToastTimerRef.current);
-    scanToastTimerRef.current = setTimeout(() => {
-      setScanToast(null);
-    }, 3500);
-  }, []);
+  useEffect(() => {
+    if (paymentModalOpen && paymentMode === "CASH") {
+      requestAnimationFrame(() => {
+        cashInputRef.current?.focus();
+        cashInputRef.current?.select();
+      });
+    }
+  }, [paymentModalOpen, paymentMode]);
+
+  const triggerScanError = useCallback(
+    (message: string) => {
+      setScanError(message);
+      toast.error(message);
+      playScanErrorTone();
+    },
+    [toast]
+  );
 
   const persistHeldCarts = useCallback((next: HeldCart[]) => {
     setHeldCarts(next);
@@ -773,7 +785,6 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       }
 
       setScanError(null);
-      setScanToast(null);
       setCart((prev) => {
         const found = prev.find((c) => c.variantId === item.variantId);
         if (found) {
@@ -787,6 +798,12 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         return [...prev, { ...item, quantity: 1, discount: 0 }];
       });
       playScanSuccessBeep();
+      setLastAddedVariantId(item.variantId);
+      if (lastAddedTimerRef.current) clearTimeout(lastAddedTimerRef.current);
+      lastAddedTimerRef.current = setTimeout(
+        () => setLastAddedVariantId(null),
+        850
+      );
       setScanFlash(item.productName);
       if (scanFlashTimerRef.current) clearTimeout(scanFlashTimerRef.current);
       scanFlashTimerRef.current = setTimeout(() => setScanFlash(null), 1200);
@@ -874,18 +891,6 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     ]
   );
 
-  const handleBarcodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = searchQuery.trim();
-    if (!code) return;
-
-    const matched = await lookupAndAddBarcode(code);
-    if (matched) {
-      setSearchQuery("");
-    }
-    focusSearchInput();
-  };
-
   // Global hardware barcode gun listener (works even when search input is not focused)
   useBarcodeScanner({
     enabled: !isModalOpen,
@@ -893,25 +898,6 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     maxIntervalMs: 50,
     onScan: lookupAndAddBarcode,
   });
-
-  // Keyboard shortcuts: F2 -> Focus scanner, F9 -> Open Payment Modal
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F2") {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      } else if (e.key === "F9") {
-        e.preventDefault();
-        if (cart.length > 0 && !paymentModalOpen) {
-          setCheckoutError(null);
-          setPaymentModalOpen(true);
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cart.length, paymentModalOpen]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -1034,6 +1020,201 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
     () => Math.max(0, Number((subtotal - totalDiscountAmount).toFixed(2))),
     [subtotal, totalDiscountAmount]
   );
+
+  const addProductOrPickVariant = useCallback(
+    (product: IProduct) => {
+      const variants = product.variants ?? [];
+      const inStockVariants = variants.filter(
+        (v) => getVariantBranchStock(v) > 0
+      );
+      if (inStockVariants.length === 0) {
+        triggerScanError(`"${product.name}" is out of stock at this branch.`);
+        return;
+      }
+      if (inStockVariants.length === 1) {
+        const v = inStockVariants[0];
+        addItemToCart({
+          variantId: v.id ?? v.sku,
+          productId: product.id,
+          productName: product.name,
+          sku: v.sku,
+          barcode: v.barcode ?? v.sku,
+          variantLabel: [
+            v.attributes?.size ?? v.size,
+            v.attributes?.color ?? v.color,
+          ]
+            .filter(Boolean)
+            .join(" / "),
+          unitPrice: getEffectivePrice(v),
+          maxStock: getVariantBranchStock(v),
+        });
+        return;
+      }
+      setVariantPickerProduct(product);
+    },
+    [addItemToCart, getEffectivePrice, getVariantBranchStock, triggerScanError]
+  );
+
+  const handleBarcodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = searchQuery.trim();
+    if (!code) {
+      if (highlightedIndex >= 0 && filteredProducts[highlightedIndex]) {
+        addProductOrPickVariant(filteredProducts[highlightedIndex]);
+      }
+      focusSearchInput();
+      return;
+    }
+
+    const matched = await lookupAndAddBarcode(code);
+    if (matched) {
+      setSearchQuery("");
+      setHighlightedIndex(-1);
+    } else if (filteredProducts.length > 0) {
+      const target =
+        highlightedIndex >= 0 && filteredProducts[highlightedIndex]
+          ? filteredProducts[highlightedIndex]
+          : filteredProducts[0];
+      if (target) {
+        addProductOrPickVariant(target);
+        setSearchQuery("");
+        setHighlightedIndex(-1);
+      }
+    }
+    focusSearchInput();
+  };
+
+  // Keyboard shortcuts: F2 -> Focus scanner, F9 -> Checkout, Esc -> Close modals,
+  // ArrowUp/ArrowDown -> Navigate search results, +/- -> Adjust last cart item qty
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (e.key === "F9") {
+        e.preventDefault();
+        if (cart.length > 0 && !paymentModalOpen && !isModalOpen) {
+          setCheckoutError(null);
+          setCashTendered(String(grandTotal));
+          setPaymentModalOpen(true);
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (variantPickerProduct) {
+          e.preventDefault();
+          setVariantPickerProduct(null);
+          focusSearchInput();
+        } else if (paymentModalOpen && !isCheckingOut) {
+          e.preventDefault();
+          setPaymentModalOpen(false);
+          focusSearchInput();
+        } else if (completedOrder) {
+          e.preventDefault();
+          setCompletedOrder(null);
+          focusSearchInput();
+        } else if (exchangeModalOpen) {
+          e.preventDefault();
+          setExchangeModalOpen(false);
+          focusSearchInput();
+        } else if (openRegisterModalOpen) {
+          e.preventDefault();
+          setOpenRegisterModalOpen(false);
+          focusSearchInput();
+        } else if (expenseModalOpen) {
+          e.preventDefault();
+          setExpenseModalOpen(false);
+          focusSearchInput();
+        } else if (closeShiftModalOpen) {
+          e.preventDefault();
+          setCloseShiftModalOpen(false);
+          focusSearchInput();
+        } else if (offlineQueueModalOpen) {
+          e.preventDefault();
+          setOfflineQueueModalOpen(false);
+          focusSearchInput();
+        } else if (searchQuery) {
+          e.preventDefault();
+          setSearchQuery("");
+          setHighlightedIndex(-1);
+        }
+        return;
+      }
+
+      if (isModalOpen) return;
+
+      const activeEl = document.activeElement;
+      const isSearchFocused = activeEl === searchInputRef.current;
+      const isTypingInOtherInput =
+        !isSearchFocused &&
+        (activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLTextAreaElement ||
+          activeEl instanceof HTMLSelectElement);
+
+      if (isTypingInOtherInput) return;
+
+      if (e.key === "ArrowDown" && filteredProducts.length > 0) {
+        e.preventDefault();
+        setHighlightedIndex((prev) =>
+          prev < filteredProducts.length - 1 ? prev + 1 : 0
+        );
+        return;
+      }
+
+      if (e.key === "ArrowUp" && filteredProducts.length > 0) {
+        e.preventDefault();
+        setHighlightedIndex((prev) =>
+          prev > 0 ? prev - 1 : filteredProducts.length - 1
+        );
+        return;
+      }
+
+      if (
+        (e.key === "+" || e.key === "=" || e.key === "-") &&
+        cart.length > 0 &&
+        (!isSearchFocused || !searchQuery.trim())
+      ) {
+        e.preventDefault();
+        const targetId =
+          lastAddedVariantId &&
+          cart.some((c) => c.variantId === lastAddedVariantId)
+            ? lastAddedVariantId
+            : cart[cart.length - 1]?.variantId;
+        if (!targetId) return;
+        if (e.key === "-") {
+          handleDecrementCartItem(targetId);
+        } else {
+          handleIncrementCartItem(targetId);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    cart,
+    closeShiftModalOpen,
+    completedOrder,
+    exchangeModalOpen,
+    expenseModalOpen,
+    filteredProducts.length,
+    focusSearchInput,
+    grandTotal,
+    isCheckingOut,
+    isModalOpen,
+    lastAddedVariantId,
+    offlineQueueModalOpen,
+    openRegisterModalOpen,
+    paymentModalOpen,
+    searchQuery,
+    variantPickerProduct,
+    handleDecrementCartItem,
+    handleIncrementCartItem,
+  ]);
 
   const handleApplyPromo = async () => {
     const code = promoInput.trim().toUpperCase();
@@ -1410,7 +1591,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         return;
       }
       setCheckoutError(
-        err instanceof Error ? err.message : "Checkout failed unexpectedly."
+        getHumanErrorMessage(err, "Checkout failed unexpectedly.")
       );
     } finally {
       setIsCheckingOut(false);
@@ -1592,7 +1773,11 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                   autoFocus
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSearchQuery(val);
+                    setHighlightedIndex(val.trim() ? 0 : -1);
+                  }}
                   placeholder="Scan barcode or search product name / SKU (F2)..."
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pr-4 pl-9 text-sm focus:border-[var(--color-primary)] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                 />
@@ -1678,25 +1863,27 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
               </div>
             ) : viewMode === "GRID" ? (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                {filteredProducts.map((product) => (
+                {filteredProducts.map((product, idx) => (
                   <PosProductGridCard
                     key={product.id}
                     product={product}
                     getVariantBranchStock={getVariantBranchStock}
                     getEffectivePrice={getEffectivePrice}
                     onAddVariant={addItemToCart}
+                    isHighlighted={idx === highlightedIndex}
                   />
                 ))}
               </div>
             ) : (
               <div className="space-y-1.5">
-                {filteredProducts.map((product) => (
+                {filteredProducts.map((product, idx) => (
                   <PosProductListRow
                     key={product.id}
                     product={product}
                     getVariantBranchStock={getVariantBranchStock}
                     getEffectivePrice={getEffectivePrice}
                     onAddVariant={addItemToCart}
+                    isHighlighted={idx === highlightedIndex}
                   />
                 ))}
               </div>
@@ -1798,6 +1985,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                     key={item.variantId}
                     item={item}
                     canApplyDiscount={canApplyDiscount}
+                    isFlashing={item.variantId === lastAddedVariantId}
                     onRemove={handleRemoveCartItem}
                     onDecrement={handleDecrementCartItem}
                     onIncrement={handleIncrementCartItem}
@@ -1922,7 +2110,7 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
                   <span>-{formatBdt(totalDiscountAmount)}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900 dark:border-slate-800 dark:text-white">
+              <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold tabular-nums text-slate-900 dark:border-slate-800 dark:text-white">
                 <span>Grand Total</span>
                 <span>{formatBdt(grandTotal)}</span>
               </div>
@@ -2066,9 +2254,11 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
             </div>
 
             <form onSubmit={handleCheckout} className="mt-4 space-y-4">
-              <div className="rounded-xl bg-slate-50 p-3.5 text-center dark:bg-slate-800">
-                <p className="text-xs text-slate-500">Amount Due</p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center dark:border-slate-800 dark:bg-slate-800/80">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Total Payable
+                </p>
+                <p className="mt-1 text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 sm:text-4xl dark:text-white">
                   {formatBdt(grandTotal)}
                 </p>
               </div>
@@ -2080,28 +2270,30 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
               )}
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Payment Method
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2" role="tablist">
                   {(
                     [
                       { id: "CASH", label: "Cash" },
                       { id: "BKASH", label: "bKash" },
-                      { id: "NAGAD", label: "Nagad" },
                       { id: "CARD", label: "Card" },
                       { id: "DUE", label: "Due (বাকি)" },
+                      { id: "NAGAD", label: "Nagad" },
                       { id: "SPLIT", label: "Split" },
                     ] as const
                   ).map((m) => (
                     <button
                       key={m.id}
                       type="button"
+                      role="tab"
+                      aria-selected={paymentMode === m.id}
                       onClick={() => setPaymentMode(m.id)}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition-all ${
                         paymentMode === m.id
-                          ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
-                          : "border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white shadow-xs"
+                          : "border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                       }`}
                     >
                       {m.label}
@@ -2111,22 +2303,69 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
               </div>
 
               {paymentMode === "CASH" && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-medium">
-                    Cash Tendered
-                  </label>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Cash Tendered
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      Tap quick note
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: "Exact", amount: grandTotal },
+                      { label: "৳500", amount: 500 },
+                      { label: "৳1,000", amount: 1000 },
+                      { label: "৳2,000", amount: 2000 },
+                      { label: "৳5,000", amount: 5000 },
+                    ].map((preset) => {
+                      const isActive =
+                        Number(cashTendered) === preset.amount;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            setCashTendered(String(preset.amount))
+                          }
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                            isActive
+                              ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <input
+                    ref={cashInputRef}
                     type="number"
                     step="0.01"
                     min={0}
                     value={cashTendered}
                     onChange={(e) => setCashTendered(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-lg font-bold tabular-nums focus:border-[var(--color-primary)] focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                   />
-                  <div className="flex justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                    <span>Change Return</span>
-                    <span>{formatBdt(cashReturn)}</span>
-                  </div>
+                  {Number(cashTendered || 0) < grandTotal ? (
+                    <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                      <span>Remaining Due</span>
+                      <span className="text-base font-extrabold tabular-nums">
+                        {formatBdt(
+                          Math.max(0, grandTotal - Number(cashTendered || 0))
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      <span>Change Due (ফেরত টাকা)</span>
+                      <span className="text-lg font-extrabold tabular-nums">
+                        {formatBdt(cashReturn)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2210,7 +2449,10 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
       {completedOrder && (
         <ThermalReceiptModal
           order={completedOrder}
-          onClose={() => setCompletedOrder(null)}
+          onClose={() => {
+            setCompletedOrder(null);
+            focusSearchInput();
+          }}
         />
       )}
 
@@ -2317,43 +2559,6 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
         />
       )}
 
-      {/* Floating Shift Action Toast */}
-      {shiftToast && (
-        <div
-          role="status"
-          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-600 px-4 py-3 text-xs font-semibold text-white shadow-lg dark:border-emerald-800"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{shiftToast}</span>
-          <button
-            type="button"
-            onClick={() => setShiftToast(null)}
-            aria-label="Dismiss notification"
-            className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Floating Barcode Scan Error Toast */}
-      {scanToast && (
-        <div
-          role="alert"
-          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-red-200 bg-red-600 px-4 py-3 text-xs font-semibold text-white shadow-lg dark:border-red-800"
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">{scanToast}</span>
-          <button
-            type="button"
-            onClick={() => setScanToast(null)}
-            aria-label="Dismiss scan error"
-            className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

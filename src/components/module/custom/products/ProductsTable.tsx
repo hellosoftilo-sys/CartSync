@@ -442,7 +442,33 @@ export function ProductsTable({
           </div>
         }
         emptyTitle="No garments in catalog"
-        emptyDescription="Add your first apparel product with sizes, pricing, and hang-tag barcodes."
+        emptyDescription={
+          search.trim() !== "" || onlineFilter !== "ALL"
+            ? "No garments match your current search or visibility filter."
+            : "Add your first apparel product with sizes, pricing, and hang-tag barcodes."
+        }
+        emptyAction={
+          search.trim() !== "" || onlineFilter !== "ALL" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setOnlineFilter("ALL");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+            >
+              Reset Filters
+            </button>
+          ) : canManageProducts ? (
+            <Link
+              href="/dashboard/products/new"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add First Product
+            </Link>
+          ) : null
+        }
       />
 
       {tagSheetTarget && (

@@ -33,6 +33,7 @@ export interface DataTableProps<T> {
   // Empty state
   emptyTitle?: string;
   emptyDescription?: string;
+  emptyAction?: React.ReactNode;
 }
 
 const buildPageNumbers = (current: number, totalPages: number): (number | "...")[] => {
@@ -67,6 +68,7 @@ export function DataTable<T>({
   onPageChange,
   emptyTitle = "No data found",
   emptyDescription = "Try adjusting your search or filter criteria.",
+  emptyAction,
 }: DataTableProps<T>) {
   const [localSearch, setLocalSearch] = useState(searchValue);
   const debounceTimerRef = useRef<number | null>(null);
@@ -164,6 +166,7 @@ export function DataTable<T>({
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {emptyDescription}
                     </p>
+                    {emptyAction && <div className="mt-2">{emptyAction}</div>}
                   </div>
                 </td>
               </tr>

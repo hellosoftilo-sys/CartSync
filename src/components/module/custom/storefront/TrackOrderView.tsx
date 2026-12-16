@@ -66,13 +66,15 @@ export function TrackOrderView({
 
   return (
     <StorefrontShell>
-      <main className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-2">
-            <Truck className="h-5 w-5 text-[var(--color-primary)]" />
-            <h1 className="text-xl font-bold">Track Your Order</h1>
+      <main className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#141416] p-6 sm:p-8">
+          <div className="flex items-center gap-2.5">
+            <Truck className="h-5 w-5 text-[#C8A97E]" />
+            <h1 className="font-serif text-2xl font-normal text-[#F5F3EF]">
+              Track Your Order
+            </h1>
           </div>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1.5 text-xs text-[#9A958E]">
             Enter your invoice number to view live fulfillment and delivery
             status.
           </p>
@@ -84,12 +86,12 @@ export function TrackOrderView({
               value={invoiceNo}
               onChange={(e) => setInvoiceNo(e.target.value)}
               placeholder="e.g. INV-20261217-0001"
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm focus:border-[var(--color-primary)] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+              className="flex-1 rounded-full border border-white/10 bg-[#0B0B0C] px-4 py-2.5 font-mono text-xs text-[#F5F3EF] placeholder:text-[#9A958E]/60 focus:border-[#C8A97E] focus:outline-none"
             />
             <button
               type="submit"
               disabled={isLoading}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#C8A97E] px-5 py-2.5 text-xs font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] disabled:opacity-40"
             >
               <Search className="h-4 w-4" />
               {isLoading ? "Searching..." : "Track"}
@@ -97,41 +99,45 @@ export function TrackOrderView({
           </form>
 
           {error && (
-            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+            <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
               {error}
             </div>
           )}
 
           {order && (
-            <div className="mt-6 space-y-4 border-t border-slate-100 pt-5 dark:border-slate-800">
+            <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-500">Invoice</p>
-                  <p className="font-mono text-base font-bold">
+                  <p className="text-[11px] uppercase tracking-wider text-[#9A958E]">
+                    Invoice
+                  </p>
+                  <p className="mt-0.5 font-mono text-base font-semibold text-[#F5F3EF]">
                     {order.invoiceNumber}
                   </p>
                 </div>
-                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                <span className="rounded-full border border-[#C8A97E]/40 bg-[#C8A97E]/15 px-3 py-1 text-xs font-semibold text-[#C8A97E]">
                   {order.status}
                 </span>
               </div>
 
-              <div className="rounded-xl bg-slate-50 p-4 text-xs dark:bg-slate-800">
+              <div className="rounded-xl border border-white/10 bg-[#0B0B0C] p-4 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Customer</span>
-                  <span className="font-medium">
+                  <span className="text-[#9A958E]">Customer</span>
+                  <span className="font-medium text-[#F5F3EF]">
                     {order.customerName || "Guest"}
                   </span>
                 </div>
-                <div className="mt-1.5 flex justify-between">
-                  <span className="text-slate-500">Grand Total</span>
-                  <span className="font-bold">
+                <div className="mt-2 flex justify-between">
+                  <span className="text-[#9A958E]">Grand Total</span>
+                  <span className="font-semibold tabular-nums text-[#C8A97E]">
                     {formatBdt(order.grandTotal)}
                   </span>
                 </div>
-                <div className="mt-1.5 flex justify-between">
-                  <span className="text-slate-500">Placed On</span>
-                  <span>{new Date(order.createdAt).toLocaleString()}</span>
+                <div className="mt-2 flex justify-between">
+                  <span className="text-[#9A958E]">Placed On</span>
+                  <span className="text-[#F5F3EF]">
+                    {new Date(order.createdAt).toLocaleString()}
+                  </span>
                 </div>
               </div>
             </div>

@@ -274,6 +274,27 @@ export function StoreOverviewDashboard({
       )}
 
       {/* 2. Primary Business KPI Cards */}
+      {isLoading ? (
+        <div
+          className={`grid gap-4 sm:grid-cols-2 ${
+            canViewProfit ? "xl:grid-cols-4" : "xl:grid-cols-3"
+          }`}
+        >
+          {Array.from({ length: canViewProfit ? 4 : 3 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="animate-pulse rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="flex items-center justify-between">
+                <div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-9 w-9 rounded-lg bg-slate-200 dark:bg-slate-800" />
+              </div>
+              <div className="mt-4 h-7 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="mt-3 h-4 w-40 rounded bg-slate-100 dark:bg-slate-800/70" />
+            </div>
+          ))}
+        </div>
+      ) : (
       <div
         className={`grid gap-4 sm:grid-cols-2 ${
           canViewProfit ? "xl:grid-cols-4" : "xl:grid-cols-3"
@@ -289,7 +310,7 @@ export function StoreOverviewDashboard({
               <Banknote className="h-4 w-4" aria-hidden="true" />
             </span>
           </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
             {formatBdt(kpis.combinedRevenue)}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-medium">
@@ -313,7 +334,7 @@ export function StoreOverviewDashboard({
                 <TrendingUp className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
               {formatBdt(kpis.grossProfit)}
             </p>
             <div className="mt-3 flex items-center justify-between text-xs">
@@ -341,7 +362,7 @@ export function StoreOverviewDashboard({
             </span>
           </div>
           <div className="mt-3 flex items-baseline justify-between">
-            <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
               {kpis.pendingOnlineOrdersCount}
             </p>
             <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-sky-600" />
@@ -365,7 +386,7 @@ export function StoreOverviewDashboard({
             </span>
           </div>
           <div className="mt-3 flex items-baseline justify-between">
-            <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
               {formatBdt(kpis.totalCustomerDue)}
             </p>
             <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-600" />
@@ -375,6 +396,7 @@ export function StoreOverviewDashboard({
           </p>
         </Link>
       </div>
+      )}
 
       {/* 3. Middle Row (65% / 35% Split) */}
       <div className="grid gap-6 lg:grid-cols-[65fr_35fr]">

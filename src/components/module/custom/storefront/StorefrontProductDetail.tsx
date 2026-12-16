@@ -7,10 +7,9 @@ import {
   ArrowLeft,
   CheckCircle2,
   Minus,
-  Package,
   Plus,
   ShieldCheck,
-  ShoppingCart,
+  ShoppingBag,
   Truck,
 } from "lucide-react";
 import { formatBdt } from "../../../../lib/formatters";
@@ -31,6 +30,7 @@ import {
   getVariantSize,
   useStorefrontCart,
 } from "./cart-store";
+import { StorefrontImage } from "./StorefrontImage";
 import { StorefrontShell } from "./StorefrontShell";
 
 export interface StorefrontProductDetailProps {
@@ -199,39 +199,34 @@ export function StorefrontProductDetail({
       categories={categories}
       isCartOpen={isCartOpen}
       onCartOpenChange={setIsCartOpen}
+      hideMobileCartBar
     >
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6 flex items-center gap-2 text-xs text-slate-500">
+      <main className="mx-auto max-w-6xl px-4 py-10 pb-24 sm:px-6 md:pb-12 lg:px-8">
+        <div className="mb-8 flex items-center gap-2 text-xs text-[#9A958E]">
           <Link
             href="/shop"
-            className="inline-flex items-center gap-1.5 font-semibold text-slate-700 hover:text-[var(--color-primary)] dark:text-slate-300"
+            className="inline-flex items-center gap-1.5 font-medium text-[#F5F3EF] transition-colors hover:text-[#C8A97E]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Shop
+            Back to Collection
           </Link>
           <span>/</span>
-          <span>{catName}</span>
+          <span className="uppercase tracking-wider">{catName}</span>
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-12">
+        <div className="grid gap-10 lg:grid-cols-12">
           {/* Image Gallery */}
-          <div className="space-y-3 lg:col-span-6">
-            <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-              {activeImage ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={activeImage}
-                  alt={product.name}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-slate-400">
-                  <Package className="h-16 w-16" />
-                </div>
-              )}
+          <div className="space-y-3.5 lg:col-span-6">
+            <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#161618]">
+              <StorefrontImage
+                src={activeImage}
+                alt={product.name}
+                loading="eager"
+                iconClassName="h-16 w-16"
+              />
               {hasDiscount && savings > 0 && (
-                <span className="absolute top-3 left-3 rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
-                  Save {formatBdt(savings)}
+                <span className="absolute top-3.5 left-3.5 rounded-full bg-[#F5F3EF] px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-[#0B0B0C]">
+                  SAVE {formatBdt(savings)}
                 </span>
               )}
             </div>
@@ -243,17 +238,16 @@ export function StorefrontProductDetail({
                     key={imgUrl}
                     type="button"
                     onClick={() => setActiveImageIndex(idx)}
-                    className={`h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
+                    className={`h-20 w-16 shrink-0 overflow-hidden rounded-lg border transition-all ${
                       idx === activeImageIndex
-                        ? "border-[var(--color-primary)] shadow-xs"
-                        : "border-slate-200 opacity-70 hover:opacity-100 dark:border-slate-800"
+                        ? "border-[#C8A97E] ring-1 ring-[#C8A97E]"
+                        : "border-white/10 opacity-60 hover:opacity-100"
                     }`}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <StorefrontImage
                       src={imgUrl}
                       alt={`${product.name} view ${idx + 1}`}
-                      className="h-full w-full object-cover"
+                      iconClassName="h-6 w-6"
                     />
                   </button>
                 ))}
@@ -262,34 +256,34 @@ export function StorefrontProductDetail({
           </div>
 
           {/* Product Details & Selectors */}
-          <div className="flex flex-col space-y-5 lg:col-span-6">
+          <div className="flex flex-col space-y-6 lg:col-span-6">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A97E]">
                 <span>{brandLabel || catName}</span>
                 {activeVariant?.sku && (
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="font-mono text-[11px] font-normal text-[#9A958E]">
                     &bull; SKU: {activeVariant.sku}
                   </span>
                 )}
               </div>
-              <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+              <h1 className="mt-2 font-serif text-3xl font-normal leading-tight tracking-tight text-[#F5F3EF] sm:text-4xl">
                 {product.name}
               </h1>
             </div>
 
-            <div className="flex items-baseline gap-3">
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-white">
+            <div className="flex items-baseline gap-3 border-b border-white/10 pb-5 tabular-nums">
+              <span className="text-2xl font-semibold text-[#C8A97E] sm:text-3xl">
                 {formatBdt(unitPrice)}
               </span>
               {hasDiscount && (
-                <span className="text-base text-slate-400 line-through">
+                <span className="text-base text-[#9A958E] line-through">
                   {formatBdt(sellingPrice)}
                 </span>
               )}
             </div>
 
             {product.description && (
-              <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              <p className="text-sm leading-relaxed text-[#9A958E]">
                 {product.description}
               </p>
             )}
@@ -297,9 +291,9 @@ export function StorefrontProductDetail({
             {/* Color Selector Pills */}
             {uniqueColors.length > 0 && (
               <div>
-                <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9A958E]">
                   Color:{" "}
-                  <strong className="text-slate-900 dark:text-white">
+                  <strong className="font-medium text-[#F5F3EF]">
                     {selectedColor || getVariantColor(activeVariant)}
                   </strong>
                 </span>
@@ -311,10 +305,10 @@ export function StorefrontProductDetail({
                         key={color}
                         type="button"
                         onClick={() => handleSelectColor(color)}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                        className={`rounded-full border px-4 py-2 text-xs font-medium transition-colors ${
                           isSelected
-                            ? "border-[var(--color-primary)] bg-blue-50 text-[var(--color-primary)] dark:bg-blue-950/50"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            ? "border-[#C8A97E] bg-[#C8A97E]/15 text-[#C8A97E]"
+                            : "border-white/10 bg-[#141416] text-[#F5F3EF] hover:border-white/25"
                         }`}
                       >
                         {color}
@@ -327,33 +321,34 @@ export function StorefrontProductDetail({
 
             {/* Size Selector Pills */}
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="mb-2.5 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9A958E]">
                   Select Size
                 </span>
                 {isChecking ? (
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-[#9A958E]">
                     Checking live stock...
                   </span>
                 ) : isOutOfStock ? (
-                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-bold text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                  <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-300">
                     Out of Stock
                   </span>
                 ) : liveStock <= 3 ? (
-                  <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                    Only {liveStock} left!
+                  <span className="rounded-full border border-[#C8A97E]/40 bg-[#C8A97E]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#C8A97E]">
+                    Only {liveStock} left
                   </span>
                 ) : (
-                  <span className="text-xs font-semibold text-emerald-600">
+                  <span className="text-xs font-medium text-[#C8A97E]">
                     In Stock ({liveStock} available)
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {visibleVariants.map((v) => {
                   const vKey = v.id ?? v.sku;
-                  const isSelected = vKey === (activeVariant?.id ?? activeVariant?.sku);
+                  const isSelected =
+                    vKey === (activeVariant?.id ?? activeVariant?.sku);
                   const vStock = getVariantAvailableStock(v);
                   const disabled = !(vStock > 0);
                   const sizeLabel = getVariantSize(v) || v.name || "STD";
@@ -366,12 +361,12 @@ export function StorefrontProductDetail({
                         setSelectedVarKey(vKey);
                         setQuantity(1);
                       }}
-                      className={`min-w-[54px] rounded-xl border px-4 py-2.5 text-sm font-bold transition-colors ${
+                      className={`min-w-[54px] rounded-full border px-4 py-2.5 text-xs font-semibold transition-colors ${
                         disabled
-                          ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through dark:border-slate-800 dark:bg-slate-800/50"
+                          ? "cursor-not-allowed border-white/5 bg-[#141416]/50 text-[#9A958E]/40 line-through"
                           : isSelected
-                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white shadow-xs"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            ? "border-[#C8A97E] bg-[#C8A97E] text-[#0B0B0C]"
+                            : "border-white/10 bg-[#141416] text-[#F5F3EF] hover:border-[#C8A97E]/50"
                       }`}
                     >
                       {sizeLabel}
@@ -384,20 +379,20 @@ export function StorefrontProductDetail({
             {/* Quantity Stepper */}
             {!isOutOfStock && (
               <div className="flex items-center gap-4">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9A958E]">
                   Quantity
                 </span>
-                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+                <div className="inline-flex items-center rounded-full border border-white/10 bg-[#141416]">
                   <button
                     type="button"
                     aria-label="Decrease quantity"
                     disabled={quantity <= 1}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    className="p-2.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="p-2.5 text-[#9A958E] transition-colors hover:text-[#F5F3EF] disabled:opacity-40"
                   >
                     <Minus className="h-4 w-4" />
                   </button>
-                  <span className="w-10 text-center text-sm font-bold">
+                  <span className="w-10 text-center text-sm font-semibold tabular-nums text-[#F5F3EF]">
                     {quantity}
                   </span>
                   <button
@@ -407,7 +402,7 @@ export function StorefrontProductDetail({
                     onClick={() =>
                       setQuantity((q) => Math.min(liveStock, q + 1))
                     }
-                    className="p-2.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="p-2.5 text-[#9A958E] transition-colors hover:text-[#F5F3EF] disabled:opacity-40"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -416,9 +411,9 @@ export function StorefrontProductDetail({
             )}
 
             {addedFeedback && (
-              <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <div className="flex items-center gap-2 rounded-xl border border-[#C8A97E]/30 bg-[#C8A97E]/10 px-4 py-2.5 text-xs font-medium text-[#C8A97E]">
                 <CheckCircle2 className="h-4 w-4" />
-                Added to your shopping bag!
+                Added to your shopping bag.
               </div>
             )}
 
@@ -428,29 +423,29 @@ export function StorefrontProductDetail({
                 type="button"
                 disabled={!activeVariant || isOutOfStock}
                 onClick={() => handleAdd(false)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm font-bold text-slate-900 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-white/15 bg-[#141416] px-6 py-3.5 text-sm font-medium text-[#F5F3EF] transition-colors hover:border-[#C8A97E]/60 hover:text-[#C8A97E] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <ShoppingCart className="h-4 w-4" />
+                <ShoppingBag className="h-4 w-4" />
                 Add to Bag
               </button>
               <button
                 type="button"
                 disabled={!activeVariant || isOutOfStock}
                 onClick={() => handleAdd(true)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-3.5 text-sm font-bold text-white shadow-xs transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#C8A97E] px-6 py-3.5 text-sm font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Order Now (COD)
               </button>
             </div>
 
             {/* Trust Badges */}
-            <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-              <div className="flex items-center gap-2">
-                <Truck className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />
+            <div className="grid gap-3 rounded-xl border border-white/[0.08] bg-[#141416] p-4 text-xs text-[#9A958E] sm:grid-cols-2">
+              <div className="flex items-center gap-2.5">
+                <Truck className="h-4 w-4 shrink-0 text-[#C8A97E]" />
                 <span>Inside Dhaka ৳70 &bull; Outside ৳130</span>
               </div>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[#C8A97E]" />
                 <span>Cash on Delivery &amp; Easy Exchange</span>
               </div>
             </div>
@@ -459,53 +454,52 @@ export function StorefrontProductDetail({
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (
-          <section className="mt-14 border-t border-slate-200 pt-10 dark:border-slate-800">
-            <h2 className="text-lg font-bold tracking-tight">
+          <section className="mt-20 border-t border-white/10 pt-12">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A97E]">
+              CURATED FOR YOU
+            </p>
+            <h2 className="mt-1 font-serif text-2xl font-normal tracking-tight text-[#F5F3EF] sm:text-3xl">
               You May Also Like
             </h2>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-6 grid grid-cols-2 gap-3.5 sm:gap-6 lg:grid-cols-4">
               {relatedProducts.map((rel) => {
                 const relThumb = rel.thumbnailUrl || rel.imageUrl;
                 const relVar = rel.variants?.[0];
-                const { unitPrice: relPrice, hasDiscount: relDisc, sellingPrice: relOrig } =
-                  getVariantPricing(relVar);
+                const {
+                  unitPrice: relPrice,
+                  hasDiscount: relDisc,
+                  sellingPrice: relOrig,
+                } = getVariantPricing(relVar);
                 const relOut = !(getProductTotalStock(rel) > 0);
                 return (
                   <Link
                     key={rel.id}
                     href={`/shop/${encodeURIComponent(rel.slug || rel.id)}`}
-                    className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                    className="group flex flex-col"
                   >
-                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                      {relThumb ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={relThumb}
-                          alt={rel.name}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-slate-400">
-                          <Package className="h-8 w-8" />
-                        </div>
-                      )}
+                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#161618]">
+                      <StorefrontImage
+                        src={relThumb}
+                        alt={rel.name}
+                        iconClassName="h-8 w-8"
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
                       {relOut && (
-                        <span className="absolute top-2 right-2 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-white">
+                        <span className="absolute top-2.5 right-2.5 rounded-full bg-[#0B0B0C]/85 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#F5F3EF]">
                           Out of Stock
                         </span>
                       )}
                     </div>
-                    <div className="p-3.5">
-                      <p className="line-clamp-1 text-sm font-semibold text-slate-900 group-hover:text-[var(--color-primary)] dark:text-white">
+                    <div className="mt-3">
+                      <p className="line-clamp-1 text-sm font-medium text-[#F5F3EF] transition-colors group-hover:text-[#C8A97E]">
                         {rel.name}
                       </p>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-sm font-bold">
+                      <div className="mt-1 flex items-baseline gap-2 tabular-nums">
+                        <span className="text-sm font-semibold text-[#C8A97E]">
                           {formatBdt(relPrice)}
                         </span>
                         {relDisc && (
-                          <span className="text-xs text-slate-400 line-through">
+                          <span className="text-xs text-[#9A958E] line-through">
                             {formatBdt(relOrig)}
                           </span>
                         )}
@@ -518,6 +512,28 @@ export function StorefrontProductDetail({
           </section>
         )}
       </main>
+
+      {/* Sticky Mobile Order Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#141416]/95 px-4 py-3 backdrop-blur-md md:hidden">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] text-[#9A958E]">
+              Total ({quantity} {quantity === 1 ? "item" : "items"})
+            </p>
+            <p className="text-base font-semibold tabular-nums text-[#C8A97E]">
+              {formatBdt(unitPrice * quantity)}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!activeVariant || isOutOfStock}
+            onClick={() => handleAdd(true)}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#C8A97E] px-5 py-3 text-xs font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isOutOfStock ? "Out of Stock" : "Order Now (COD)"}
+          </button>
+        </div>
+      </div>
     </StorefrontShell>
   );
 }

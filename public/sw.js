@@ -1,8 +1,11 @@
 /// <reference lib="webworker" />
 
-const STATIC_CACHE = "cartsync-static-v1";
-const PAGES_CACHE = "cartsync-pages-v1";
+const STATIC_CACHE = "cartsync-static-v2";
+const PAGES_CACHE = "cartsync-pages-v2";
 const ALLOWED_CACHES = new Set([STATIC_CACHE, PAGES_CACHE]);
+const IS_LOCAL_DEV =
+  self.location.hostname === "localhost" ||
+  self.location.hostname === "127.0.0.1";
 
 const PRECACHE_URLS = ["/pos", "/offline"];
 
@@ -150,8 +153,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets (_next/static/*, fonts, icons): Cache-First
+  // Static assets (_next/static/*, fonts, icons): Network-only on localhost dev to avoid stale HMR chunks, Cache-First in production
   if (isStaticAsset(url)) {
+    if (IS_LOCAL_DEV) return;
     event.respondWith(handleStaticAsset(request));
   }
 });

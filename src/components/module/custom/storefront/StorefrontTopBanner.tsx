@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Clock, Copy, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Clock, Copy } from "lucide-react";
 import {
   getStorefrontBannerAction,
   type IStorefrontBanner,
@@ -53,10 +53,12 @@ export function StorefrontTopBannerView({
     return () => window.clearInterval(timer);
   }, [banner.endsAt]);
 
-  const isExpired = Boolean(banner.endsAt) && remaining !== null && remaining.totalMs <= 0;
+  const isExpired =
+    Boolean(banner.endsAt) && remaining !== null && remaining.totalMs <= 0;
 
+  // Fall back to default announcement strip if no banner is active (unless rendered in admin preview)
   if (!isPreview && (!banner.isActive || isExpired)) {
-    return null;
+    return <DefaultAnnouncementStrip />;
   }
 
   const handleCopyCode = async () => {
@@ -67,7 +69,6 @@ export function StorefrontTopBannerView({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback for older browsers / restricted contexts
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     }
@@ -75,25 +76,27 @@ export function StorefrontTopBannerView({
 
   return (
     <div
-      className={`relative bg-slate-900 px-3 py-2 text-white dark:bg-slate-950 ${
-        isPreview ? "rounded-xl border border-slate-800" : "border-b border-slate-800"
+      className={`relative flex min-h-9 items-center justify-center bg-[#111113] px-4 py-1.5 text-[11px] tracking-[0.18em] uppercase text-[#C8A97E] ${
+        isPreview
+          ? "rounded-xl border border-white/10"
+          : "border-b border-white/[0.06]"
       }`}
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center">
         {banner.badgeText?.trim() && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-600 to-amber-500 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-xs">
-            <Sparkles className="h-3 w-3" />
+          <span className="rounded-full border border-[#C8A97E]/40 bg-[#C8A97E]/10 px-2.5 py-0.5 text-[10px] font-semibold tracking-widest text-[#C8A97E]">
             {banner.badgeText}
           </span>
         )}
 
-        <span className="font-semibold text-slate-100">{banner.headline}</span>
+        <span className="font-medium text-[#C8A97E]">{banner.headline}</span>
 
         {banner.endsAt && remaining && remaining.totalMs > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/90 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300 ring-1 ring-slate-700">
-            <Clock className="h-3 w-3 text-amber-400" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0B0B0C] px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#F5F3EF]">
+            <Clock className="h-3 w-3 text-[#C8A97E]" />
             {remaining.days > 0 ? `${remaining.days}d ` : ""}
-            {pad2(remaining.hours)}h:{pad2(remaining.minutes)}m:{pad2(remaining.seconds)}s
+            {pad2(remaining.hours)}h:{pad2(remaining.minutes)}m:
+            {pad2(remaining.seconds)}s
           </span>
         )}
 
@@ -101,12 +104,13 @@ export function StorefrontTopBannerView({
           <button
             type="button"
             onClick={handleCopyCode}
-            className="inline-flex items-center gap-1.5 rounded-md border border-violet-400/40 bg-violet-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-violet-200 transition-colors hover:bg-violet-500/30"
+            aria-label={`Copy promo code ${banner.couponCode.trim().toUpperCase()}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A97E]/50 bg-[#C8A97E]/15 px-3 py-0.5 font-mono text-[11px] font-semibold text-[#F5F3EF] transition-colors hover:bg-[#C8A97E] hover:text-[#0B0B0C]"
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 text-emerald-400" />
-                <span className="text-emerald-300">Copied!</span>
+                <Check className="h-3 w-3" />
+                <span>Copied</span>
               </>
             ) : (
               <>
@@ -123,7 +127,7 @@ export function StorefrontTopBannerView({
             onClick={(e) => {
               if (isPreview) e.preventDefault();
             }}
-            className="inline-flex items-center gap-1 font-bold text-amber-300 underline-offset-4 hover:text-amber-200 hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-[#F5F3EF] underline-offset-4 transition-colors hover:text-[#C8A97E] hover:underline"
           >
             {banner.ctaText}
             <ArrowRight className="h-3 w-3" />
@@ -131,11 +135,21 @@ export function StorefrontTopBannerView({
         )}
 
         {isPreview && (!banner.isActive || isExpired) && (
-          <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+          <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300">
             {!banner.isActive ? "Hidden on Storefront" : "Offer Expired"}
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+export function DefaultAnnouncementStrip() {
+  return (
+    <div className="flex h-9 items-center justify-center border-b border-white/[0.06] bg-[#111113] px-4 text-center text-[11px] tracking-[0.18em] uppercase text-[#C8A97E]">
+      <p className="mx-auto max-w-7xl truncate">
+        NATIONWIDE CASH ON DELIVERY &bull; AUTHENTIC SHOWROOM COLLECTION
+      </p>
     </div>
   );
 }
@@ -158,14 +172,16 @@ export function StorefrontTopBanner({
         }
       })
       .catch(() => {
-        // Silently ignore if banner endpoint is unavailable
+        // Hide gracefully if banner endpoint is unavailable
       });
     return () => {
       active = false;
     };
   }, [initialBanner]);
 
-  if (!banner) return null;
+  if (!banner) {
+    return <DefaultAnnouncementStrip />;
+  }
 
   return <StorefrontTopBannerView banner={banner} />;
 }

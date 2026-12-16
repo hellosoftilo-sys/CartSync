@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -95,20 +95,6 @@ function subscribeSections(callback: () => void): () => void {
   };
 }
 
-const CRITICAL_PREFETCH_ROUTES = new Set([
-  "/pos",
-  "/inventory",
-  "/dashboard/inventory",
-  "/orders",
-  "/dashboard/orders",
-  "/inventory/dead-stock",
-  "/dashboard/products",
-]);
-
-function isCriticalPrefetchRoute(href: string): boolean {
-  return CRITICAL_PREFETCH_ROUTES.has(href);
-}
-
 export interface SidebarProps {
   user: IAuthUser;
   isOpen: boolean;
@@ -118,6 +104,15 @@ export interface SidebarProps {
 export function Sidebar({ user, isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
   const { hasPermission } = usePermission();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
   const sections = useMemo(() => {
     return getNavItemsByRole(user.role)
       .map((section) => ({
@@ -240,10 +235,10 @@ export function Sidebar({ user, isOpen, onClose }: SidebarProps) {
                       <li key={item.href}>
                         <Link
                           href={item.href}
-                          prefetch={isCriticalPrefetchRoute(item.href) ? true : undefined}
+                          prefetch={true}
                           onClick={onClose}
                           aria-current={active ? "page" : undefined}
-                          className={`group flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                          className={`group flex min-h-[44px] items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:min-h-0 ${
                             active
                               ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
                               : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-100"
