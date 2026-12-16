@@ -5,6 +5,7 @@ import { Printer, X } from "lucide-react";
 import { siteConfig } from "../../../../config/site.config";
 import { formatBdt } from "../../../../lib/formatters";
 import {
+  getOrderByIdAction,
   getOrderByInvoiceAction,
   type IOrder,
 } from "../../../../services/commerce/order.service";
@@ -47,9 +48,19 @@ export function ThermalReceiptModal({
     const loadFullOrder = async () => {
       setIsLoadingItems(true);
       try {
-        const res = await getOrderByInvoiceAction(order.invoiceNumber);
-        if (!cancelled && res.success && res.data) {
-          setHydratedOrder(res.data);
+        if (order.id && !order.id.startsWith("off_")) {
+          const byId = await getOrderByIdAction(order.id);
+          if (!cancelled && byId.success && byId.data) {
+            setHydratedOrder(byId.data);
+            return;
+          }
+        }
+        const invoice = order.invoiceNumber || order.invoiceNo || "";
+        if (invoice) {
+          const res = await getOrderByInvoiceAction(invoice);
+          if (!cancelled && res.success && res.data) {
+            setHydratedOrder(res.data);
+          }
         }
       } finally {
         if (!cancelled) setIsLoadingItems(false);
@@ -61,9 +72,15 @@ export function ThermalReceiptModal({
     };
   }, [order]);
 
+  const resolvedInvoice =
+    activeOrder?.invoiceNumber ||
+    activeOrder?.invoiceNo ||
+    activeOrder?.id ||
+    "";
+
   const bars = useMemo(
-    () => buildInvoiceBars(activeOrder?.invoiceNumber ?? ""),
-    [activeOrder?.invoiceNumber]
+    () => buildInvoiceBars(resolvedInvoice),
+    [resolvedInvoice]
   );
 
   if (!activeOrder) return null;
@@ -117,7 +134,7 @@ export function ThermalReceiptModal({
       <div className="space-y-0.5 border-b border-dashed border-slate-400 py-2 text-[10px]">
         <div className="flex justify-between">
           <span>Invoice:</span>
-          <span className="font-bold">{activeOrder.invoiceNumber}</span>
+          <span className="font-bold">{resolvedInvoice}</span>
         </div>
         <div className="flex justify-between">
           <span>Date:</span>
@@ -194,7 +211,9 @@ export function ThermalReceiptModal({
                     {item.productName || "Item"}
                   </div>
                   <div className="text-[9px] text-slate-600">
-                    {item.sku} @ {formatBdt(item.unitPrice)}
+                    {[item.sku, item.size, item.color].filter(Boolean).join(" • ")}
+                    {item.sku || item.size || item.color ? " @ " : "@ "}
+                    {formatBdt(item.unitPrice)}
                   </div>
                 </td>
                 <td className="py-1 text-right">{item.quantity}</td>

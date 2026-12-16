@@ -114,12 +114,22 @@ export function updateStorefrontCartQty(
   return next;
 }
 
+function getOrderInvoice(order: IOrder): string {
+  return order.invoiceNumber || order.invoiceNo || order.id || "";
+}
+
 export function saveRecentStorefrontOrder(order: IOrder) {
   try {
     const raw = localStorage.getItem(STOREFRONT_RECENT_ORDERS_KEY);
     const existing = raw ? (JSON.parse(raw) as IOrder[]) : [];
-    const filtered = existing.filter((o) => o.invoiceNumber !== order.invoiceNumber);
-    const next = [order, ...filtered].slice(0, 10);
+    const invoice = getOrderInvoice(order);
+    const normalized: IOrder = order.invoiceNumber
+      ? order
+      : { ...order, invoiceNumber: invoice };
+    const filtered = existing.filter(
+      (o) => getOrderInvoice(o) !== invoice && o.id !== order.id
+    );
+    const next = [normalized, ...filtered].slice(0, 10);
     localStorage.setItem(STOREFRONT_RECENT_ORDERS_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage errors
@@ -132,13 +142,17 @@ export function findRecentStorefrontOrder(invoiceNumber: string): IOrder | null 
     if (!raw) return null;
     const list = JSON.parse(raw) as IOrder[];
     const needle = invoiceNumber.trim().toLowerCase();
-    return (
+    if (!needle || needle === "undefined") return null;
+    const match =
       list.find(
         (o) =>
-          o.invoiceNumber.toLowerCase() === needle ||
-          o.id.toLowerCase() === needle
-      ) ?? null
-    );
+          getOrderInvoice(o).toLowerCase() === needle ||
+          (o.id ?? "").toLowerCase() === needle
+      ) ?? null;
+    if (!match) return null;
+    return match.invoiceNumber
+      ? match
+      : { ...match, invoiceNumber: getOrderInvoice(match) };
   } catch {
     return null;
   }

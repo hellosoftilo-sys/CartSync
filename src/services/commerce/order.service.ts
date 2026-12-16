@@ -56,6 +56,7 @@ export interface IOrderPayment {
 export interface IOrder {
   id: string;
   invoiceNumber: string;
+  invoiceNo?: string;
   branchId: string;
   branchName?: string;
   branchCode?: string;
@@ -160,8 +161,65 @@ export const getOrdersAction = async (params?: {
   if (params?.search?.trim()) query.set("search", params.search.trim());
   const qs = query.toString();
   const res = await serverFetch.get(`/orders${qs ? `?${qs}` : ""}`);
-  return parseApiResponse<IOrder[]>(res);
+  const parsed = await parseApiResponse<IOrder[]>(res);
+  if (parsed.success && Array.isArray(parsed.data)) {
+    parsed.data = parsed.data.map(normalizeOrderInvoice);
+  }
+  return parsed;
 };
+
+function normalizeOrderItem(raw: IOrderItem & Record<string, unknown>): IOrderItem {
+  const variant = raw.variant as
+    | {
+        sku?: string;
+        size?: string | null;
+        color?: string | null;
+        attributes?: { size?: string; color?: string };
+        product?: { name?: string };
+      }
+    | undefined;
+  const productName =
+    raw.productName ||
+    (typeof raw.name === "string" ? raw.name : "") ||
+    variant?.product?.name ||
+    "Item";
+  const sku = raw.sku || variant?.sku || "";
+  const size = raw.size ?? variant?.attributes?.size ?? variant?.size ?? null;
+  const color =
+    raw.color ?? variant?.attributes?.color ?? variant?.color ?? null;
+  const quantity = Number(raw.quantity ?? 1);
+  const unitPrice = Number(raw.unitPrice ?? raw.price ?? 0);
+  const totalPrice = Number(raw.totalPrice ?? unitPrice * quantity);
+  return {
+    ...raw,
+    productName,
+    sku,
+    size,
+    color,
+    quantity,
+    unitPrice,
+    totalPrice,
+  };
+}
+
+function normalizeOrderInvoice(order: IOrder): IOrder {
+  const raw = order as IOrder & { orderItems?: IOrderItem[] };
+  const resolved = order.invoiceNumber || order.invoiceNo || order.id;
+  const rawItems =
+    Array.isArray(order.items) && order.items.length > 0
+      ? order.items
+      : Array.isArray(raw.orderItems)
+        ? raw.orderItems
+        : [];
+  const items = rawItems.map((it) =>
+    normalizeOrderItem(it as IOrderItem & Record<string, unknown>)
+  );
+  return {
+    ...order,
+    invoiceNumber: resolved,
+    items,
+  };
+}
 
 export const getOrderByIdAction = async (
   orderId: string
@@ -172,7 +230,11 @@ export const getOrderByIdAction = async (
   const res = await serverFetch.get(
     `/orders/${encodeURIComponent(orderId.trim())}`
   );
-  return parseApiResponse<IOrder>(res);
+  const parsed = await parseApiResponse<IOrder>(res);
+  if (parsed.success && parsed.data) {
+    parsed.data = normalizeOrderInvoice(parsed.data);
+  }
+  return parsed;
 };
 
 export const getOrderByInvoiceAction = async (
@@ -184,7 +246,11 @@ export const getOrderByInvoiceAction = async (
   const res = await serverFetch.get(
     `/orders/invoice/${encodeURIComponent(invoiceNo.trim())}`
   );
-  return parseApiResponse<IOrder>(res);
+  const parsed = await parseApiResponse<IOrder>(res);
+  if (parsed.success && parsed.data) {
+    parsed.data = normalizeOrderInvoice(parsed.data);
+  }
+  return parsed;
 };
 
 export const posCheckoutAction = async (
@@ -197,6 +263,9 @@ export const posCheckoutAction = async (
   });
   const parsed = await parseApiResponse<IOrder>(res);
   if (parsed.success) {
+    if (parsed.data) {
+      parsed.data = normalizeOrderInvoice(parsed.data);
+    }
     revalidatePath("/dashboard/orders");
     revalidatePath("/dashboard/inventory");
     revalidatePath("/dashboard/products");
@@ -215,6 +284,9 @@ export const onlineCheckoutAction = async (
   });
   const parsed = await parseApiResponse<IOrder>(res);
   if (parsed.success) {
+    if (parsed.data) {
+      parsed.data = normalizeOrderInvoice(parsed.data);
+    }
     revalidatePath("/dashboard/orders");
     revalidatePath("/dashboard/inventory");
     revalidatePath("/shop");

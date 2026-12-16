@@ -20,6 +20,9 @@ import {
   getCachedData,
   setCachedData,
 } from "../../../../lib/client-cache";
+import { formatBdt } from "../../../../lib/formatters";
+import { getOrdersAction } from "../../../../services/commerce/order.service";
+import { useToast } from "../../../shared/ToastProvider";
 import {
   getMyNotifications,
   getVapidPublicKey,
@@ -32,7 +35,33 @@ import type {
   NotificationType,
 } from "../../../../types/notification.types";
 
-const POLL_INTERVAL_MS = 30_000;
+const POLL_INTERVAL_MS = 15_000;
+
+function playOrderAlertChime() {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.setValueAtTime(1174.66, now + 0.08);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  } catch {
+    // Ignore audio errors when blocked by browser autoplay policy
+  }
+}
 
 type PushState = "checking" | "unsupported" | "denied" | "enabled" | "prompt";
 
@@ -98,6 +127,7 @@ const getTypeConfig = (type: NotificationType) => {
 
 export function NotificationBell() {
   const router = useRouter();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const initialCached = getCachedData<{
     items: INotification[];
@@ -115,16 +145,117 @@ export function NotificationBell() {
   const [isSubscribingPush, setIsSubscribingPush] = useState(false);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const knownOnlineOrderIdsRef = useRef<Set<string> | null>(null);
+  const knownNotificationIdsRef = useRef<Set<string> | null>(null);
+  const localOnlineNotifsRef = useRef<INotification[]>([]);
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
+  const notifyNewOnlineOrder = useCallback(
+    (order: {
+      id: string;
+      invoiceNumber?: string;
+      customerName?: string | null;
+      grandTotal?: number;
+      createdAt?: string;
+    }) => {
+      if (!order.id) return;
+      if (!knownOnlineOrderIdsRef.current) {
+        knownOnlineOrderIdsRef.current = new Set();
+      }
+      if (knownOnlineOrderIdsRef.current.has(order.id)) return;
+      knownOnlineOrderIdsRef.current.add(order.id);
+
+      const invoice = order.invoiceNumber || order.id;
+      const customer = order.customerName || "Customer";
+      const total = formatBdt(Number(order.grandTotal ?? 0));
+      const localId = `online-order-${order.id}`;
+
+      const synthetic: INotification = {
+        id: localId,
+        title: `New Online Order ${invoice}`,
+        body: `${customer} placed an order for ${total}`,
+        type: "SUCCESS",
+        isRead: false,
+        link: "/dashboard/orders",
+        createdAt: order.createdAt || new Date().toISOString(),
+      };
+
+      localOnlineNotifsRef.current = [
+        synthetic,
+        ...localOnlineNotifsRef.current.filter((n) => n.id !== localId),
+      ].slice(0, 10);
+
+      setNotifications((prev) => {
+        if (prev.some((n) => n.id === localId)) return prev;
+        return [synthetic, ...prev].slice(0, 25);
+      });
+      setUnreadCount((c) => c + 1);
+      playOrderAlertChime();
+      toastRef.current.success(
+        `New Online Order ${invoice}: ${customer} (${total})`
+      );
+    },
+    []
+  );
 
   const fetchNotifications = useCallback(async () => {
     try {
-      const res = await getMyNotifications(1, 20);
-      if (res.success && res.data) {
-        setNotifications(res.data.items);
-        setUnreadCount(res.data.unreadCount);
+      const [notifRes, ordersRes] = await Promise.all([
+        getMyNotifications(1, 20),
+        getOrdersAction({ channel: "ONLINE" }),
+      ]);
+
+      if (ordersRes.success && Array.isArray(ordersRes.data)) {
+        if (knownOnlineOrderIdsRef.current === null) {
+          knownOnlineOrderIdsRef.current = new Set(
+            ordersRes.data.map((o) => o.id)
+          );
+        } else {
+          for (const ord of ordersRes.data) {
+            if (!knownOnlineOrderIdsRef.current.has(ord.id)) {
+              notifyNewOnlineOrder(ord);
+            }
+          }
+        }
+      }
+
+      if (notifRes.success && notifRes.data) {
+        const backendItems = notifRes.data.items;
+        if (knownNotificationIdsRef.current === null) {
+          knownNotificationIdsRef.current = new Set(
+            backendItems.map((n) => n.id)
+          );
+        } else {
+          for (const n of backendItems) {
+            if (!knownNotificationIdsRef.current.has(n.id) && !n.isRead) {
+              knownNotificationIdsRef.current.add(n.id);
+              playOrderAlertChime();
+              toastRef.current.info(n.title);
+            } else {
+              knownNotificationIdsRef.current.add(n.id);
+            }
+          }
+        }
+
+        const merged = [
+          ...localOnlineNotifsRef.current,
+          ...backendItems.filter(
+            (b) => !localOnlineNotifsRef.current.some((l) => l.id === b.id)
+          ),
+        ];
+        const unreadLocal = localOnlineNotifsRef.current.filter(
+          (l) => !l.isRead
+        ).length;
+        const totalUnread = notifRes.data.unreadCount + unreadLocal;
+
+        setNotifications(merged);
+        setUnreadCount(totalUnread);
         setCachedData(
           CACHE_KEYS.notifications,
-          { items: res.data.items, unreadCount: res.data.unreadCount },
+          { items: merged, unreadCount: totalUnread },
           DEFAULT_STALE_TIMES.notifications
         );
       }
@@ -133,7 +264,7 @@ export function NotificationBell() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [notifyNewOnlineOrder]);
 
   useEffect(() => {
     let active = true;
@@ -166,16 +297,53 @@ export function NotificationBell() {
     const handleFocus = () => {
       void fetchNotifications();
     };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "cartsync_latest_online_order_event" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue) as {
+            id: string;
+            invoiceNumber?: string;
+            customerName?: string;
+            grandTotal?: number;
+            createdAt?: string;
+          };
+          notifyNewOnlineOrder(parsed);
+        } catch {
+          // Ignore malformed storage payload
+        }
+      }
+    };
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel("cartsync-online-orders");
+      channel.onmessage = (event) => {
+        if (event.data && typeof event.data === "object") {
+          notifyNewOnlineOrder(
+            event.data as {
+              id: string;
+              invoiceNumber?: string;
+              customerName?: string;
+              grandTotal?: number;
+              createdAt?: string;
+            }
+          );
+        }
+      };
+    }
+
     window.addEventListener("focus", handleFocus);
     window.addEventListener("notifications-refresh", handleFocus);
+    window.addEventListener("storage", handleStorage);
 
     return () => {
       active = false;
       clearInterval(interval);
+      channel?.close();
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("notifications-refresh", handleFocus);
+      window.removeEventListener("storage", handleStorage);
     };
-  }, [fetchNotifications]);
+  }, [fetchNotifications, notifyNewOnlineOrder]);
 
   useEffect(() => {
     const checkPushSupport = async () => {
@@ -308,6 +476,10 @@ export function NotificationBell() {
     }));
 
     // Optimistic UI update
+    localOnlineNotifsRef.current = localOnlineNotifsRef.current.map((item) => ({
+      ...item,
+      isRead: true,
+    }));
     setNotifications(nextNotifications);
     setUnreadCount(0);
     setCachedData(
@@ -357,17 +529,23 @@ export function NotificationBell() {
         DEFAULT_STALE_TIMES.notifications
       );
 
-      void markNotificationRead(item.id).then((res) => {
-        if (!res.success) {
-          setNotifications(prevNotifications);
-          setUnreadCount(prevUnreadCount);
-          setCachedData(
-            CACHE_KEYS.notifications,
-            { items: prevNotifications, unreadCount: prevUnreadCount },
-            DEFAULT_STALE_TIMES.notifications
-          );
-        }
-      });
+      localOnlineNotifsRef.current = localOnlineNotifsRef.current.map((n) =>
+        n.id === item.id ? { ...n, isRead: true } : n
+      );
+
+      if (!item.id.startsWith("online-order-")) {
+        void markNotificationRead(item.id).then((res) => {
+          if (!res.success) {
+            setNotifications(prevNotifications);
+            setUnreadCount(prevUnreadCount);
+            setCachedData(
+              CACHE_KEYS.notifications,
+              { items: prevNotifications, unreadCount: prevUnreadCount },
+              DEFAULT_STALE_TIMES.notifications
+            );
+          }
+        });
+      }
     }
     if (item.link) {
       setOpen(false);

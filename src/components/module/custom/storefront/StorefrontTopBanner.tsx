@@ -146,8 +146,8 @@ export function StorefrontTopBannerView({
 
 export function DefaultAnnouncementStrip() {
   return (
-    <div className="flex h-9 items-center justify-center border-b border-white/[0.06] bg-[#111113] px-4 text-center text-[11px] tracking-[0.18em] uppercase text-[#C8A97E]">
-      <p className="mx-auto max-w-7xl truncate">
+    <div className="flex h-9 w-full items-center justify-center overflow-hidden border-b border-white/[0.06] bg-[#111113] px-4 text-center text-[11px] tracking-[0.18em] uppercase text-[#C8A97E]">
+      <p className="mx-auto w-full min-w-0 max-w-7xl truncate">
         NATIONWIDE CASH ON DELIVERY &bull; AUTHENTIC SHOWROOM COLLECTION
       </p>
     </div>

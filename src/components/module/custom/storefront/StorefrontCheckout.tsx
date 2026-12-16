@@ -201,12 +201,37 @@ export function StorefrontCheckout() {
       setConfirmedItems(snapshotItems);
       setConfirmedDeliveryFee(deliveryInfo.fee);
       setPlacedOrder(res.data);
+
+      // Notify any open dashboard tabs immediately about the new online order
+      try {
+        const orderPayload = {
+          id: res.data.id,
+          invoiceNumber:
+            res.data.invoiceNumber || res.data.invoiceNo || res.data.id,
+          customerName: res.data.customerName || cleanName,
+          grandTotal: Number(res.data.grandTotal ?? grandTotal),
+          createdAt: res.data.createdAt || new Date().toISOString(),
+        };
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("cartsync-online-orders");
+          ch.postMessage(orderPayload);
+          ch.close();
+        }
+        localStorage.setItem(
+          "cartsync_latest_online_order_event",
+          JSON.stringify(orderPayload)
+        );
+      } catch {
+        // Ignore broadcast/storage errors
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   if (placedOrder) {
+    const orderInvoice =
+      placedOrder.invoiceNumber || placedOrder.invoiceNo || placedOrder.id;
     const orderItems =
       placedOrder.items && placedOrder.items.length > 0
         ? placedOrder.items.map((it) => ({
@@ -239,7 +264,7 @@ export function StorefrontCheckout() {
               <div>
                 <p className="text-[#9A958E]">Order / Invoice ID</p>
                 <p className="mt-1 font-mono text-base font-semibold text-[#F5F3EF]">
-                  {placedOrder.invoiceNumber}
+                  {orderInvoice}
                 </p>
               </div>
               <div className="sm:text-right">
@@ -303,7 +328,7 @@ export function StorefrontCheckout() {
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
               <Link
-                href={`/track-order?invoice=${encodeURIComponent(placedOrder.invoiceNumber)}`}
+                href={`/track-order?invoice=${encodeURIComponent(orderInvoice)}`}
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-[#C8A97E] px-6 py-3 text-xs font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92]"
               >
                 <Truck className="h-4 w-4" />
@@ -324,8 +349,8 @@ export function StorefrontCheckout() {
 
   return (
     <StorefrontShell hideMobileCartBar>
-      <main className="mx-auto max-w-6xl px-4 py-10 pb-24 sm:px-6 lg:px-8 lg:pb-12">
-        <div className="mb-8 flex items-center justify-between">
+      <main className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-10 lg:px-8 lg:pb-12">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 sm:mb-8">
           <Link
             href="/shop"
             className="inline-flex items-center gap-2 text-xs font-medium text-[#9A958E] transition-colors hover:text-[#C8A97E]"
@@ -339,11 +364,11 @@ export function StorefrontCheckout() {
           </span>
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-12">
+        <div className="grid gap-6 sm:gap-8 lg:grid-cols-12">
           {/* Checkout Form */}
           <form
             onSubmit={handleSubmit}
-            className="space-y-6 rounded-2xl border border-white/[0.08] bg-[#141416] p-6 sm:p-8 lg:col-span-7"
+            className="min-w-0 space-y-6 rounded-2xl border border-white/[0.08] bg-[#141416] p-4 sm:p-8 lg:col-span-7"
           >
             <div className="border-b border-white/10 pb-4">
               <h1 className="font-serif text-2xl font-normal text-[#F5F3EF] sm:text-3xl">
@@ -551,7 +576,7 @@ export function StorefrontCheckout() {
           </form>
 
           {/* Order Summary */}
-          <aside className="h-fit rounded-2xl border border-white/[0.08] bg-[#141416] p-6 lg:col-span-5">
+          <aside className="h-fit min-w-0 rounded-2xl border border-white/[0.08] bg-[#141416] p-4 sm:p-6 lg:col-span-5">
             <h2 className="font-serif text-xl font-normal text-[#F5F3EF]">
               Order Summary ({cart.reduce((s, c) => s + c.quantity, 0)} items)
             </h2>

@@ -23,7 +23,9 @@ export function TrackOrderView({
   initialInvoice = "",
   initialOrder = null,
 }: TrackOrderViewProps) {
-  const [invoiceNo, setInvoiceNo] = useState(initialInvoice);
+  const sanitizedInitial =
+    initialInvoice && initialInvoice !== "undefined" ? initialInvoice : "";
+  const [invoiceNo, setInvoiceNo] = useState(sanitizedInitial);
   const [searchedOrder, setSearchedOrder] = useState<IOrder | null>(
     initialOrder
   );
@@ -37,8 +39,8 @@ export function TrackOrderView({
 
   const order =
     searchedOrder ??
-    (isClient && initialInvoice
-      ? findRecentStorefrontOrder(initialInvoice)
+    (isClient && sanitizedInitial
+      ? findRecentStorefrontOrder(sanitizedInitial)
       : null);
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -112,7 +114,7 @@ export function TrackOrderView({
                     Invoice
                   </p>
                   <p className="mt-0.5 font-mono text-base font-semibold text-[#F5F3EF]">
-                    {order.invoiceNumber}
+                    {order.invoiceNumber || order.invoiceNo || order.id}
                   </p>
                 </div>
                 <span className="rounded-full border border-[#C8A97E]/40 bg-[#C8A97E]/15 px-3 py-1 text-xs font-semibold text-[#C8A97E]">

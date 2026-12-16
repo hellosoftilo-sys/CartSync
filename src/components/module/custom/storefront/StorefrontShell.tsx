@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -86,6 +86,15 @@ export function StorefrontShell({
     setInternalCartOpen(open);
     onCartOpenChange?.(open);
   };
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isDrawerOpen]);
 
   const totalItems = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -198,7 +207,7 @@ export function StorefrontShell({
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B0B0C] text-[#F5F3EF] selection:bg-[#C8A97E] selection:text-[#0B0B0C]">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#0B0B0C] text-[#F5F3EF] selection:bg-[#C8A97E] selection:text-[#0B0B0C]">
       {/* Top Offer Announcement Bar */}
       <StorefrontTopBanner />
 
@@ -449,19 +458,19 @@ export function StorefrontShell({
       {/* Slide-Over Shopping Bag Drawer */}
       {isDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end overflow-hidden bg-black/70 backdrop-blur-xs"
           onClick={() => setDrawerOpen(false)}
         >
           <aside
             role="dialog"
             aria-label="Shopping Bag"
-            className="flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#141416] text-[#F5F3EF] shadow-2xl"
+            className="flex h-dvh max-h-dvh w-full max-w-md flex-col bg-[#141416] text-[#F5F3EF] shadow-2xl sm:border-l sm:border-white/10"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-6 py-5">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-5">
               <div className="flex items-center gap-2.5">
                 <ShoppingBag className="h-5 w-5 text-[#C8A97E]" />
-                <h2 className="font-serif text-xl font-medium tracking-wide">
+                <h2 className="font-serif text-lg font-medium tracking-wide sm:text-xl">
                   Your Bag ({totalItems})
                 </h2>
               </div>
@@ -469,14 +478,14 @@ export function StorefrontShell({
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="Close shopping bag"
-                className="rounded-full p-1.5 text-[#9A958E] transition-colors hover:bg-white/5 hover:text-[#F5F3EF]"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-[#9A958E] transition-colors hover:bg-white/5 hover:text-[#F5F3EF]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {cart.length > 0 && (
-              <div className="border-b border-white/10 bg-[#0B0B0C]/60 px-6 py-3.5">
+              <div className="shrink-0 border-b border-white/10 bg-[#0B0B0C]/60 px-4 py-2.5 sm:px-6 sm:py-3.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 text-[#9A958E]">
                     <Truck className="h-3.5 w-3.5 text-[#C8A97E]" />
@@ -507,7 +516,7 @@ export function StorefrontShell({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto px-6 py-4">
+            <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-6 sm:py-4">
               {cart.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center text-center">
                   <Package className="h-12 w-12 text-[#9A958E]/40" />
@@ -530,9 +539,9 @@ export function StorefrontShell({
                   {cart.map((item) => (
                     <li
                       key={item.variantId}
-                      className="flex items-start gap-3.5 py-4"
+                      className="flex items-start gap-3 py-3 sm:gap-3.5 sm:py-4"
                     >
-                      <div className="h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#161618]">
+                      <div className="h-16 w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#161618] sm:h-20 sm:w-16">
                         <StorefrontImage
                           src={item.thumbnailUrl}
                           alt={item.productName}
@@ -601,21 +610,21 @@ export function StorefrontShell({
             </div>
 
             {cart.length > 0 && (
-              <div className="border-t border-white/10 bg-[#0B0B0C] px-6 py-5">
+              <div className="shrink-0 border-t border-white/10 bg-[#0B0B0C] px-4 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
                 <div className="flex items-center justify-between text-sm font-semibold tabular-nums">
                   <span className="text-[#9A958E]">Subtotal</span>
                   <span className="text-base text-[#C8A97E]">
                     {formatBdt(subtotal)}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-[#9A958E]">
+                <p className="mt-0.5 text-[11px] text-[#9A958E] sm:mt-1">
                   Promo codes can be applied at checkout.
                 </p>
-                <div className="mt-4 flex flex-col gap-2.5">
+                <div className="mt-3 flex flex-col gap-2 sm:mt-4 sm:gap-2.5">
                   <Link
                     href="/shop/checkout"
                     onClick={() => setDrawerOpen(false)}
-                    className="flex w-full items-center justify-center gap-2 rounded-full bg-[#C8A97E] py-3 text-sm font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92]"
+                    className="flex w-full items-center justify-center gap-2 rounded-full bg-[#C8A97E] py-2.5 text-sm font-semibold text-[#0B0B0C] transition-colors hover:bg-[#D6BA92] sm:py-3"
                   >
                     Proceed to Checkout
                     <ArrowRight className="h-4 w-4" />
@@ -623,7 +632,7 @@ export function StorefrontShell({
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}
-                    className="w-full rounded-full border border-white/10 bg-[#141416] py-2.5 text-xs font-medium text-[#F5F3EF] transition-colors hover:border-white/25"
+                    className="w-full rounded-full border border-white/10 bg-[#141416] py-2 text-xs font-medium text-[#F5F3EF] transition-colors hover:border-white/25 sm:py-2.5"
                   >
                     Continue Shopping
                   </button>
