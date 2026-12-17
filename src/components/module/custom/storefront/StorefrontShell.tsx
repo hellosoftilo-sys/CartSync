@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -217,9 +218,19 @@ export function StorefrontShell({
           {/* Left: Wide-tracked uppercase brand wordmark */}
           <Link
             href="/shop"
-            className="shrink-0 font-serif text-lg font-medium uppercase tracking-[0.25em] text-[#F5F3EF] transition-colors hover:text-[#C8A97E]"
+            className="flex shrink-0 items-center gap-2.5 font-serif text-lg font-medium uppercase tracking-[0.25em] text-[#F5F3EF] transition-colors hover:text-[#C8A97E]"
           >
-            {brandName}
+            {siteConfig.logoMarkUrl && (
+              <Image
+                src={siteConfig.logoMarkUrl}
+                alt={brandName}
+                width={28}
+                height={28}
+                unoptimized
+                className="h-7 w-7 rounded-md object-contain"
+              />
+            )}
+            <span>{brandName}</span>
           </Link>
 
           {/* Center (Desktop): 4 Clean Minimal Navigation Links */}

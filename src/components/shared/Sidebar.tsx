@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -165,12 +166,23 @@ export function Sidebar({ user, isOpen, onClose }: SidebarProps) {
           onClick={onClose}
           className="flex items-center gap-2.5 font-bold tracking-tight text-slate-900 dark:text-white"
         >
-          <span
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white shadow-xs"
-            style={{ backgroundColor: "var(--color-primary)" }}
-          >
-            {siteConfig.appName.slice(0, 2).toUpperCase()}
-          </span>
+          {siteConfig.logoMarkUrl || siteConfig.logoUrl ? (
+            <Image
+              src={siteConfig.logoMarkUrl || siteConfig.logoUrl}
+              alt={siteConfig.appName}
+              width={32}
+              height={32}
+              unoptimized
+              className="h-8 w-8 shrink-0 rounded-lg object-contain"
+            />
+          ) : (
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white shadow-xs"
+              style={{ backgroundColor: "var(--color-primary)" }}
+            >
+              {siteConfig.appName.slice(0, 2).toUpperCase()}
+            </span>
+          )}
           <span className="truncate text-base">{siteConfig.appName}</span>
         </Link>
 

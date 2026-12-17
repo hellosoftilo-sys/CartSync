@@ -7,10 +7,16 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f8fafc",
-  "theme_color": "#ffffff",
+  "background_color": "#0c0c0c",
+  "theme_color": "#0c0c0c",
   "categories": ["business", "shopping", "productivity"],
   "icons": [
+    {
+      "src": "/icons/favicon-32x32.png",
+      "sizes": "32x32",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",

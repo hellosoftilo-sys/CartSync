@@ -52,6 +52,7 @@ export interface ISiteConfig {
   /** Public URL of the deployed frontend (used for metadata/robots/sitemap). */
   siteUrl: string;
   logoUrl: string;
+  logoMarkUrl: string;
   faviconUrl: string;
   supportEmail: string;
   theme: ISiteTheme;
@@ -67,6 +68,7 @@ export const siteConfig: ISiteConfig = {
     "One Stock. Every Channel. — Apparel & Clothing Retail POS, Size-Matrix Inventory & Storefront Platform.",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
   logoUrl: "/logo.png",
+  logoMarkUrl: "/logo-mark.png",
   faviconUrl: "/favicon.ico",
   supportEmail: "support@cartsync.io",
 

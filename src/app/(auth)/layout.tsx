@@ -22,9 +22,9 @@ export default function AuthLayout({
             href={brandHref}
             className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-900 dark:text-white"
           >
-            {siteConfig.logoUrl ? (
+            {siteConfig.logoMarkUrl || siteConfig.logoUrl ? (
               <Image
-                src={siteConfig.logoUrl}
+                src={siteConfig.logoMarkUrl || siteConfig.logoUrl}
                 alt={siteConfig.appName}
                 width={36}
                 height={36}

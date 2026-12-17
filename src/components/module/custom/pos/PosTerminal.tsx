@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -2031,12 +2032,23 @@ export function PosTerminal({ initialProducts }: PosTerminalProps) {
           )}
 
           <div className="flex items-center gap-2">
-            <span
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-white"
-              style={{ backgroundColor: "var(--color-primary)" }}
-            >
-              <MonitorSmartphone className="h-4 w-4" />
-            </span>
+            {siteConfig.logoMarkUrl ? (
+              <Image
+                src={siteConfig.logoMarkUrl}
+                alt={siteConfig.appName}
+                width={28}
+                height={28}
+                unoptimized
+                className="h-7 w-7 rounded-lg object-contain"
+              />
+            ) : (
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-white"
+                style={{ backgroundColor: "var(--color-primary)" }}
+              >
+                <MonitorSmartphone className="h-4 w-4" />
+              </span>
+            )}
             <span className="text-sm font-bold tracking-tight">
               {siteConfig.appName} POS
             </span>

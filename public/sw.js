@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
-const STATIC_CACHE = "cartsync-static-v3";
-const PAGES_CACHE = "cartsync-pages-v3";
+const STATIC_CACHE = "cartsync-static-v4";
+const PAGES_CACHE = "cartsync-pages-v4";
 const ALLOWED_CACHES = new Set([STATIC_CACHE, PAGES_CACHE]);
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||

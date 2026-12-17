@@ -59,10 +59,33 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: siteConfig.faviconUrl },
+      { url: "/icons/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
+    shortcut: [{ url: siteConfig.faviconUrl }],
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  openGraph: {
+    type: "website",
+    siteName: siteConfig.appName,
+    title: siteConfig.appName,
+    description: siteConfig.description,
+    images: [
+      {
+        url: "/icons/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: `${siteConfig.appName} — ${siteConfig.tagline}`,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: siteConfig.appName,
+    description: siteConfig.description,
+    images: ["/icons/og-image.png"],
   },
   appleWebApp: {
     capable: true,
